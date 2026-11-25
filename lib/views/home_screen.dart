@@ -526,11 +526,23 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // ── Leçons ───────────────────────────────────────────────────────────────
-  LeconRef? get _leconDuSoir => choisirLeconDuSoir(
-    _toutes,
-    _initialTitles,
-    derniereImportee: _derniereImportee,
-  );
+  List<LeconRef> get _toutesDuNiveau {
+    final niv = SettingsService().niveauActif;
+    if (niv == 'Tous') return _toutes;
+    return [
+      for (final r in _toutes)
+        if (r.lecon.niveau == niv) r,
+    ];
+  }
+
+  LeconRef? get _leconDuSoir {
+    final liste = _toutesDuNiveau;
+    return choisirLeconDuSoir(
+      liste.isNotEmpty ? liste : _toutes,
+      _initialTitles,
+      derniereImportee: _derniereImportee,
+    );
+  }
 
   /// Page d'une leçon (depuis « Leçons »).
   void _ouvrirHub(LeconRef r) {
@@ -622,10 +634,16 @@ class _HomeScreenState extends State<HomeScreen> {
   void _surImport(String matiere, LessonModel newLesson) {
     setState(() {
       _cacheQuestions = null;
+      // Si une leçon du même titre existe déjà, on la remplace proprement
+      // tout en conservant ses étoiles et son badge existants.
+      for (final m in _database.keys.toList()) {
+        _database[m]!.removeWhere((l) => l.titre == newLesson.titre);
+        if (_database[m]!.isEmpty) _database.remove(m);
+      }
       if (!_database.containsKey(matiere)) _database[matiere] = [];
       _database[matiere]!.add(newLesson);
       _derniereImportee = newLesson.titre;
-      _lessonsRewards[newLesson.titre] = [false, false, false];
+      _lessonsRewards.putIfAbsent(newLesson.titre, () => [false, false, false]);
     });
     SharedPreferences.getInstance()
         .then((prefs) => prefs.setString('derniere_lecon_importee', newLesson.titre))
@@ -645,6 +663,87 @@ class _HomeScreenState extends State<HomeScreen> {
             );
           }
         });
+  }
+
+  Future<void> _renommerLecon(String ancienTitre, String nouveauTitre) async {
+    final propre = nouveauTitre.trim();
+    if (propre.isEmpty || propre == ancienTitre) return;
+    String? matiereTrouvee;
+    setState(() {
+      _cacheQuestions = null;
+      for (final m in _database.keys) {
+        final liste = _database[m]!;
+        for (var i = 0; i < liste.length; i++) {
+          if (liste[i].titre == ancienTitre) {
+            matiereTrouvee = m;
+            liste[i] = liste[i].copyWith(titre: propre);
+          }
+        }
+      }
+      final etoiles = _lessonsRewards.remove(ancienTitre);
+      if (etoiles != null) _lessonsRewards[propre] = etoiles;
+      final rang = _rangsBadgesConnus.remove(ancienTitre);
+      if (rang != null) _rangsBadgesConnus[propre] = rang;
+      if (_derniereImportee == ancienTitre) _derniereImportee = propre;
+    });
+
+    final prefs = await SharedPreferences.getInstance();
+    for (final s in ['astuces', 'train', 'quiz']) {
+      final v = prefs.getBool('${ancienTitre}_star_$s');
+      if (v != null) {
+        await prefs.setBool('${propre}_star_$s', v);
+        await prefs.remove('${ancienTitre}_star_$s');
+      }
+    }
+    final carte = prefs.getString('cartes_diamant_$ancienTitre');
+    if (carte != null) {
+      await prefs.setString('cartes_diamant_$propre', carte);
+      await prefs.remove('cartes_diamant_$ancienTitre');
+    }
+    final vus = prefs.getStringList('seance_vus_$ancienTitre');
+    if (vus != null) {
+      await prefs.setStringList('seance_vus_$propre', vus);
+      await prefs.remove('seance_vus_$ancienTitre');
+    }
+    if (prefs.getString('derniere_lecon_importee') == ancienTitre) {
+      await prefs.setString('derniere_lecon_importee', propre);
+    }
+    await _saveCustomLessons();
+    if (matiereTrouvee != null) {
+      if (!_initialTitles.contains(ancienTitre)) {
+        LaboSyncService().signalerSuppressionLecon(matiereTrouvee!, ancienTitre);
+      }
+      LaboSyncService().signalerChangementLocal(
+        matiereAjoutee: matiereTrouvee,
+        titreAjoute: propre,
+      );
+    }
+  }
+
+  void _remplacerLecon(String titre) {
+    Navigator.pop(context); // ferme l'Espace Parent
+    String niveauActuel = SettingsService().niveauActif == 'Tous'
+        ? 'CE2'
+        : SettingsService().niveauActif;
+    for (final r in _toutes) {
+      if (r.lecon.titre == titre) {
+        niveauActuel = r.lecon.niveau;
+        break;
+      }
+    }
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (context) => ImportLeconView(
+        onLessonImported: _surImport,
+        titreForce: titre,
+        niveauForce: niveauActuel,
+      ),
+    );
   }
 
   void _supprimerLecon(String titre) {
@@ -748,6 +847,9 @@ class _HomeScreenState extends State<HomeScreen> {
         },
         titresLecons: [for (final r in _toutes) r.lecon.titre],
         onDeleteLesson: _supprimerLecon,
+        onRenameLesson: _renommerLecon,
+        onReplaceLesson: _remplacerLecon,
+        onNiveauChanged: () => setState(() {}),
       ),
     );
   }
@@ -787,7 +889,8 @@ class _HomeScreenState extends State<HomeScreen> {
       case 1:
         final sync = LaboSyncService();
         return LeconsView(
-          toutes: _toutes,
+          toutes: _toutesDuNiveau,
+          niveauActif: SettingsService().niveauActif,
           matiereChoisie: _matiereFiltre,
           onMatiere: (m) => setState(() => _matiereFiltre = m),
           etoilesDe: _etoilesDe,

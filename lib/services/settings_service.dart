@@ -10,13 +10,25 @@ class SettingsService {
   static const String kSons = 'reglage_sons';
   static const String kVibrations = 'reglage_vibrations';
   static const String kChrono = 'reglage_chrono_secondes';
+  static const String kNiveauActif = 'reglage_niveau_actif';
 
   /// Valeurs permises pour le chrono : 0 = sans, 15 s, 30 s.
   static const List<int> chronoPermis = [0, 15, 30];
 
+  /// Niveaux scolaires disponibles pour classer les leçons.
+  static const List<String> niveauxPermis = [
+    'CE1',
+    'CE2',
+    'CM1',
+    'CM2',
+    '6e',
+    'Tous',
+  ];
+
   bool sons = true;
   bool vibrations = true;
   int chronoSecondes = 30;
+  String niveauActif = 'CE2';
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -24,6 +36,13 @@ class SettingsService {
     vibrations = prefs.getBool(kVibrations) ?? true;
     final c = prefs.getInt(kChrono) ?? 30;
     chronoSecondes = chronoPermis.contains(c) ? c : 30;
+    final n = prefs.getString(kNiveauActif) ?? 'CE2';
+    niveauActif = niveauxPermis.contains(n) ? n : 'CE2';
+  }
+
+  Future<void> setNiveauActif(String n) async {
+    niveauActif = niveauxPermis.contains(n) ? n : 'CE2';
+    (await SharedPreferences.getInstance()).setString(kNiveauActif, niveauActif);
   }
 
   Future<void> setSons(bool v) async {

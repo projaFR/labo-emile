@@ -10,6 +10,7 @@ import '../services/gemini_key_store.dart';
 import '../services/gemini_lecon_service.dart';
 import '../services/gemini_quota_store.dart';
 import '../services/ouvrir_lien.dart';
+import '../services/settings_service.dart';
 import '../theme.dart';
 import '../widgets/badge_rond.dart';
 import '../widgets/dialogue_cle_gemini.dart';
@@ -18,8 +19,15 @@ import '../widgets/dialogue_cle_gemini.dart';
 /// et Windows) ou collage manuel d'un code JSON.
 class ImportLeconView extends StatefulWidget {
   final void Function(String matiere, LessonModel lecon) onLessonImported;
+  final String? titreForce;
+  final String? niveauForce;
 
-  const ImportLeconView({super.key, required this.onLessonImported});
+  const ImportLeconView({
+    super.key,
+    required this.onLessonImported,
+    this.titreForce,
+    this.niveauForce,
+  });
 
   @override
   State<ImportLeconView> createState() => _ImportLeconViewState();
@@ -68,11 +76,12 @@ class _ImportLeconViewState extends State<ImportLeconView> {
     });
     final client = http.Client();
     try {
-      final modeles = await listerModelesGeminiCompatibles(
+      final bruts = await listerModelesGeminiCompatibles(
         client: client,
         apiKey: cle,
         timeout: const Duration(seconds: 15),
       );
+      final modeles = filtrerModelesPourMenu(bruts);
       if (!mounted) return;
       final choix = await showDialog<String>(
         context: context,
@@ -276,7 +285,15 @@ class _ImportLeconViewState extends State<ImportLeconView> {
   void _validerApercu() {
     final apercu = _apercu;
     if (apercu == null) return;
-    widget.onLessonImported(apercu.matiere, apercu.lecon);
+    final niv = widget.niveauForce ??
+        (SettingsService().niveauActif == 'Tous'
+            ? 'CE2'
+            : SettingsService().niveauActif);
+    final leconFinale = apercu.lecon.copyWith(
+      titre: widget.titreForce,
+      niveau: niv,
+    );
+    widget.onLessonImported(apercu.matiere, leconFinale);
     Navigator.pop(context);
   }
 
@@ -496,7 +513,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
             children: [
               Expanded(
                 child: Text(
-                  'Modèle : ${_modelePrefere ?? '⚡ Automatique (future-proof)'}',
+                  'Modèle : ${_modelePrefere ?? '⚡ Automatique'}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(

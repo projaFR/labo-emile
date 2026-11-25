@@ -328,8 +328,8 @@ Future<void> main() async {
   ], exclus: const {'gemini-3.1-flash-lite'});
   assert(
     classes.length == 2 &&
-        classes.first == 'gemini-3.5-flash-lite' &&
-        classes.last == 'gemini-3.8-flash',
+        classes.first == 'gemini-3.8-flash' &&
+        classes.last == 'gemini-3.5-flash-lite',
   );
 
   reinitialiserModeleGeminiCache();

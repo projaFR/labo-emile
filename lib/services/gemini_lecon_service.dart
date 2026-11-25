@@ -6,9 +6,9 @@ import 'package:http/http.dart' as http;
 
 import '../logic/lecon_json_logic.dart';
 
-/// Alias officiel toujours pointé vers le dernier modèle Gemini Flash-Lite
-/// stable (avec découverte automatique via `/v1beta/models` en repli).
-const String kModeleGeminiLecon = 'gemini-flash-lite-latest';
+/// Alias officiel toujours pointé vers le dernier modèle Gemini Flash stable
+/// (meilleur en rédaction française que Flash-Lite, avec découverte auto en repli).
+const String kModeleGeminiLecon = 'gemini-flash-latest';
 
 String _modeleGeminiActif = kModeleGeminiLecon;
 
@@ -36,6 +36,13 @@ const List<String> _motsExclusModeleGemini = [
   'computer-use',
   'thinking',
   'image',
+  'transcribe',
+  'lyria',
+  'banana',
+  'deep-research',
+  'antigravit',
+  'custom-tools',
+  'omni',
 ];
 
 /// Classe les modèles retournés par `/v1beta/models` pour choisir le meilleur
@@ -44,7 +51,7 @@ List<String> classerModelesGeminiDisponibles(
   List<dynamic> modelsJson, {
   Set<String> exclus = const {},
 }) {
-  final regVersion = RegExp(r'^gemini-(\d+(?:\.\d+)?)');
+  final regVersion = RegExp(r'(\d+(?:\.\d+)?)');
   final candidats = <({String id, int score})>[];
 
   for (final item in modelsJson) {
@@ -64,11 +71,12 @@ List<String> classerModelesGeminiDisponibles(
 
     var score = 0;
     if (id.startsWith('gemini-')) score += 20;
+    if (id.contains('hydrogen')) score += 1350;
+    if (id.contains('neon')) score += 1100;
     if (id.contains('flash')) score += 1000;
-    if (id.contains('flash-lite')) score += 400;
-    if (id == 'gemini-flash-lite-latest' || id == 'gemini-flash-latest') {
-      score += 250;
-    }
+    if (id.contains('flash') && !id.contains('lite')) score += 350;
+    if (id == 'gemini-flash-latest') score += 250;
+    if (id == 'gemini-flash-lite-latest') score += 150;
     if (!id.contains('preview') && !id.contains('exp')) score += 200;
     final m = regVersion.firstMatch(id);
     if (m != null) {
@@ -83,6 +91,16 @@ List<String> classerModelesGeminiDisponibles(
     return diff != 0 ? diff : b.id.compareTo(a.id);
   });
   return [for (final c in candidats) c.id];
+}
+
+/// Filtre court et lisible pour le menu « Choisir » (modèles stables uniquement,
+/// max 6 choix).
+List<String> filtrerModelesPourMenu(List<String> modeles) {
+  final stables = modeles
+      .where((m) => !m.contains('preview') && !m.contains('exp'))
+      .toList();
+  final source = stables.isNotEmpty ? stables : modeles;
+  return source.take(6).toList();
 }
 
 /// Interroge `/v1beta/models` pour découvrir les modèles compatibles disponibles.
@@ -151,9 +169,10 @@ Tu es un professeur des écoles bienveillant et rigoureux (cycle 2, niveau CE2, 
 
 Règles strictes :
 1. Réponds UNIQUEMENT avec un objet JSON valide, sans texte ni commentaire autour.
+   Rédige toutes les questions, consignes et réponses dans un français naturel, fluide et simple d'enseignant de CE2 (pas de tournures lourdes ni de traduction littérale).
 2. Champs attendus :
    - "matiere" : une parmi ["Mathématiques", "Français", "Sciences", "Histoire", "Géographie", "Anglais"].
-   - "titre" : titre CLASSIQUE et scolaire de la leçon (ex : "Le pluriel des noms en -ou", "Multiplier par 10, 100, 1000").
+   - "titre" : titre CLASSIQUE et scolaire de la leçon (ex : "Le pluriel des noms en -ou", "Multiplier par 10, 100, 1000"). Si la feuille porte un code de leçon (ex : G6, Num 7, Calc 3, O4), mets-le au début du titre (ex : "Num 7 - Les fractions").
    - "succes" : 1 emoji suivi d'un espace puis d'un petit nom de badge RIGOLO et valorisant lié au thème de la leçon (ex : "🦉 Dompteur de Hiboux à Genoux", "🚀 Pilote des Grands Nombres").
    - "astuces" : liste de flashcards {"question": "...", "reponse": "..."} :
        * Couvre TOUTES les notions présentes dans la leçon (et UNIQUEMENT les notions du cours, sans rien inventer hors du support).
@@ -192,6 +211,10 @@ Règles strictes :
    Les parties "astuces", "exercices" et "quiz" s'enchaînent pendant la séance :
    - INTERDIT de réutiliser les mêmes énoncés, les mêmes nombres (en maths), les mêmes phrases ou les mêmes exemples (en français, histoire, sciences…) d'une partie à l'autre.
    - Chaque partie doit travailler les mêmes notions du cours mais avec des exemples, des chiffres, des phrases ou des angles différents.
+   - Si la photo est une LISTE DE MOTS DE DICTÉE :
+       * Mets "matiere": "Français" et un titre clair (ex : "Dictée 5 - Les mots en -ou").
+       * En flashcards ("astuces"), mets au recto une devinette ou règle sur l'orthographe du mot (ex : "Comment s'écrit l'oiseau de nuit « hibou » ?") et au verso le mot + ses pièges ("hibou (avec un h muet au début, prend un -x au pluriel)").
+       * En exercices, varie entre "saisieMot" (phrase courte avec [?] et indice/définition entre parenthèses pour que le mot soit évident), "classement" (par son, nature ou difficulté), "association" (mot ↔ définition) et "vraiFaux" sur les lettres/pièges. N'écris JAMAIS de mot mal orthographié dans les options.
 ''';
 
 /// Envoie les [photos] à Gemini et renvoie la leçon validée prête à importer.

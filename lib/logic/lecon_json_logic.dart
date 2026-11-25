@@ -72,6 +72,10 @@ LeconImportee analyserJsonLecon(String rawText) {
   final succes = (rawSucces is String && rawSucces.trim().isNotEmpty)
       ? rawSucces.trim()
       : null;
+  final rawNiveau = decoded['niveau'];
+  final niveau = (rawNiveau is String && rawNiveau.trim().isNotEmpty)
+      ? rawNiveau.trim()
+      : 'CE2';
 
   // 1. Extraction des Astuces (Flashcards)
   final astucesRaw = decoded['astuces'] ?? const [];
@@ -268,6 +272,7 @@ LeconImportee analyserJsonLecon(String rawText) {
     matiere,
     LessonModel(
       titre: titre,
+      niveau: niveau,
       succes: succes,
       astuces: importedCards,
       exercices: importedExercises,

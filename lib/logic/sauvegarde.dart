@@ -27,6 +27,7 @@ const Map<String, _Type> _clesFixes = {
   'reglage_sons': _Type.booleen,
   'reglage_vibrations': _Type.booleen,
   'reglage_chrono_secondes': _Type.entier,
+  'reglage_niveau_actif': _Type.texte,
   'derniere_lecon_importee': _Type.texte,
   'revision_diamants_jour': _Type.texte,
   'deleted_initial_lessons': _Type.listeTextes,

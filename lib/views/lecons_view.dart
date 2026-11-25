@@ -4,8 +4,8 @@ import '../logic/trophees_logic.dart';
 import '../theme.dart';
 import '../widgets/badge_rond.dart';
 
-/// Liste de toutes les leçons, avec filtre par matière.
-class LeconsView extends StatelessWidget {
+/// Liste de toutes les leçons, avec filtre par matière et recherche rapide.
+class LeconsView extends StatefulWidget {
   final List<LeconRef> toutes;
   final String? matiereChoisie; // null = « Toutes »
   final ValueChanged<String?> onMatiere;
@@ -22,6 +22,7 @@ class LeconsView extends StatelessWidget {
   final VoidCallback? onSynchroniser;
   final bool syncConfiguree;
   final bool syncEnCours;
+  final String niveauActif;
 
   const LeconsView({
     super.key,
@@ -38,35 +39,100 @@ class LeconsView extends StatelessWidget {
     this.onSynchroniser,
     this.syncConfiguree = false,
     this.syncEnCours = false,
+    this.niveauActif = 'CE2',
   });
+
+  @override
+  State<LeconsView> createState() => _LeconsViewState();
+}
+
+class _LeconsViewState extends State<LeconsView> {
+  final TextEditingController _rechercheCtrl = TextEditingController();
+  String _recherche = '';
+
+  @override
+  void dispose() {
+    _rechercheCtrl.dispose();
+    super.dispose();
+  }
+
+  /// Compare deux titres en triant les nombres naturellement (G2 avant G10).
+  int _comparerTitres(String a, String b) {
+    final reg = RegExp(r'(\d+|\D+)');
+    final ma = reg.allMatches(a.toLowerCase()).map((m) => m.group(0)!).toList();
+    final mb = reg.allMatches(b.toLowerCase()).map((m) => m.group(0)!).toList();
+    final len = ma.length < mb.length ? ma.length : mb.length;
+    for (var i = 0; i < len; i++) {
+      final na = int.tryParse(ma[i]);
+      final nb = int.tryParse(mb[i]);
+      final cmp = (na != null && nb != null)
+          ? na.compareTo(nb)
+          : ma[i].compareTo(mb[i]);
+      if (cmp != 0) return cmp;
+    }
+    return ma.length.compareTo(mb.length);
+  }
 
   @override
   Widget build(BuildContext context) {
     final matieres = <String>[];
-    for (final r in toutes) {
+    for (final r in widget.toutes) {
       if (!matieres.contains(r.matiere)) matieres.add(r.matiere);
     }
-    final visibles = filtrerParMatiere(toutes, matiereChoisie);
+    final requete = _recherche.trim().toLowerCase();
+    final visibles = List<LeconRef>.from(
+      filtrerParMatiere(widget.toutes, widget.matiereChoisie),
+    ).where((r) {
+      if (requete.isEmpty) return true;
+      return r.lecon.titre.toLowerCase().contains(requete) ||
+          r.matiere.toLowerCase().contains(requete);
+    }).toList()
+      ..sort((a, b) => _comparerTitres(a.lecon.titre, b.lecon.titre));
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         Row(
           children: [
-            const Expanded(
-              child: Text(
-                "Mes leçons",
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w900,
-                  color: LaboPalette.ink,
-                ),
+            Expanded(
+              child: Row(
+                children: [
+                  const Text(
+                    "Mes leçons",
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w900,
+                      color: LaboPalette.ink,
+                    ),
+                  ),
+                  if (widget.niveauActif != 'Tous') ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: LaboPalette.encre.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        widget.niveauActif,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: LaboPalette.encre,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
-            if (syncConfiguree && onSynchroniser != null)
+            if (widget.syncConfiguree && widget.onSynchroniser != null)
               IconButton(
                 tooltip: "Synchroniser",
-                onPressed: syncEnCours ? null : onSynchroniser,
-                icon: syncEnCours
+                onPressed: widget.syncEnCours ? null : widget.onSynchroniser,
+                icon: widget.syncEnCours
                     ? const SizedBox(
                         width: 20,
                         height: 20,
@@ -76,14 +142,39 @@ class LeconsView extends StatelessWidget {
               ),
             IconButton(
               tooltip: "Espace Parent",
-              onPressed: onParent,
+              onPressed: widget.onParent,
               icon: const Icon(Icons.settings, color: LaboPalette.muted),
             ),
           ],
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 6),
+        TextField(
+          controller: _rechercheCtrl,
+          onChanged: (v) => setState(() => _recherche = v),
+          decoration: InputDecoration(
+            hintText: 'Rechercher (ex : Num 7, G6, Calc 3, fractions…)',
+            prefixIcon: const Icon(Icons.search, size: 20),
+            suffixIcon: _recherche.isEmpty
+                ? null
+                : IconButton(
+                    icon: const Icon(Icons.clear, size: 18),
+                    onPressed: () {
+                      _rechercheCtrl.clear();
+                      setState(() => _recherche = '');
+                    },
+                  ),
+            isDense: true,
+            filled: true,
+            fillColor: Colors.white,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: LaboPalette.line),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
         ElevatedButton.icon(
-          onPressed: onAjouter,
+          onPressed: widget.onAjouter,
           icon: const Icon(Icons.add),
           label: const Text(
             "Ajouter une leçon",
@@ -102,14 +193,14 @@ class LeconsView extends StatelessWidget {
           children: [
             ChoiceChip(
               label: const Text("Toutes"),
-              selected: matiereChoisie == null,
-              onSelected: (_) => onMatiere(null),
+              selected: widget.matiereChoisie == null,
+              onSelected: (_) => widget.onMatiere(null),
             ),
             for (final m in matieres)
               ChoiceChip(
                 label: Text(m),
-                selected: matiereChoisie == m,
-                onSelected: (_) => onMatiere(m),
+                selected: widget.matiereChoisie == m,
+                onSelected: (_) => widget.onMatiere(m),
               ),
           ],
         ),
@@ -122,13 +213,13 @@ class LeconsView extends StatelessWidget {
         for (final r in visibles)
           _LigneLecon(
             ref: r,
-            etoiles: etoilesDe(r.lecon.titre),
-            maitrise: maitriseDe(r),
-            nbARevoir: nbARevoirDe(r),
-            badge: (badgeDe != null)
-                ? badgeDe!(r)
-                : badgePourLecon(r, etoilesDe(r.lecon.titre)),
-            onTap: () => onOuvrir(r),
+            etoiles: widget.etoilesDe(r.lecon.titre),
+            maitrise: widget.maitriseDe(r),
+            nbARevoir: widget.nbARevoirDe(r),
+            badge: (widget.badgeDe != null)
+                ? widget.badgeDe!(r)
+                : badgePourLecon(r, widget.etoilesDe(r.lecon.titre)),
+            onTap: () => widget.onOuvrir(r),
           ),
       ],
     );

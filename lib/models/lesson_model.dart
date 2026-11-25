@@ -11,6 +11,7 @@ enum ExerciseType {
 
 class LessonModel {
   final String titre;
+  final String niveau;
   final String? succes;
   final List<FlashcardModel> astuces;
   final List<ExerciseModel> exercices;
@@ -18,14 +19,26 @@ class LessonModel {
 
   const LessonModel({
     required this.titre,
+    this.niveau = 'CE2',
     this.succes,
     required this.astuces,
     required this.exercices,
     required this.quiz,
   });
 
+  LessonModel copyWith({String? titre, String? niveau}) => LessonModel(
+    titre: titre ?? this.titre,
+    niveau: niveau ?? this.niveau,
+    succes: succes,
+    astuces: astuces,
+    exercices: exercices,
+    quiz: quiz,
+  );
+
   Map<String, dynamic> toJson() => {
     'titre': titre,
+    if (niveau.trim().isNotEmpty && niveau.trim() != 'CE2')
+      'niveau': niveau.trim(),
     if (succes != null && succes!.trim().isNotEmpty) 'succes': succes!.trim(),
     'astuces': astuces.map((a) => a.toJson()).toList(),
     'exercices': exercices.map((e) => e.toJson()).toList(),
@@ -37,8 +50,13 @@ class LessonModel {
     final succes = (rawSucces is String && rawSucces.trim().isNotEmpty)
         ? rawSucces.trim()
         : null;
+    final rawNiveau = json['niveau'];
+    final niveau = (rawNiveau is String && rawNiveau.trim().isNotEmpty)
+        ? rawNiveau.trim()
+        : 'CE2';
     return LessonModel(
       titre: json['titre'] as String,
+      niveau: niveau,
       succes: succes,
       astuces: (json['astuces'] as List)
           .map((a) => FlashcardModel.fromJson(a as Map<String, dynamic>))
