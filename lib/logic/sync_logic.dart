@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../models/lesson_model.dart';
 import 'memoire.dart';
+import 'renommage_logic.dart';
 
 /// Logique pure (sans Flutter ni réseau) de synchronisation des leçons et de
 /// la progression d'Émile.
@@ -337,16 +338,10 @@ Memoire fusionnerMemoires(
     } else if (b == null) {
       fusion[cle] = a;
     } else {
-      fusion[cle] = _meilleurEtat(a, b);
+      fusion[cle] = meilleurEtat(a, b);
     }
   }
   return Memoire(horloge: horloge, etats: fusion);
-}
-
-EtatQuestion _meilleurEtat(EtatQuestion a, EtatQuestion b) {
-  if (a.reps != b.reps) return a.reps > b.reps ? a : b;
-  if (a.boite != b.boite) return a.boite > b.boite ? a : b;
-  return a.retour.compareTo(b.retour) >= 0 ? a : b;
 }
 
 /// Enveloppe complète de la progression synchronisable dans `labo_progression/emile`.
@@ -363,6 +358,9 @@ class ProgressionSync {
   final List<String> leconsBaseSupprimees;
   final List<String> questionsMasquees;
 
+  /// Leçons renommées, par ancien titre.
+  final Map<String, Renommage> renommages;
+
   const ProgressionSync({
     required this.diamants,
     required this.diamantsModifieLe,
@@ -375,6 +373,7 @@ class ProgressionSync {
     required this.memoireJson,
     this.leconsBaseSupprimees = const [],
     this.questionsMasquees = const [],
+    this.renommages = const {},
   });
 
   String toJsonString() {
@@ -398,6 +397,7 @@ class ProgressionSync {
       'memoireJson': memoireJson,
       if (baseSuppr.isNotEmpty) 'leconsBaseSupprimees': baseSuppr,
       if (masquees.isNotEmpty) 'questionsMasquees': masquees,
+      if (renommages.isNotEmpty) 'renommages': renommagesEnJson(renommages),
     });
   }
 
@@ -469,6 +469,7 @@ class ProgressionSync {
         memoireJson: mem,
         leconsBaseSupprimees: baseSuppr,
         questionsMasquees: masquees,
+        renommages: renommagesDepuis(m['renommages']),
       );
     } catch (_) {
       return null;
@@ -510,7 +511,99 @@ DateTime? _analyserDateSimple(String s) {
   );
 }
 
+/// Fait suivre à [p] les leçons renommées. Un ancien titre porté par une leçon
+/// présente ([titresLecons], ou leçon de base non supprimée) n'est pas touché.
+ProgressionSync appliquerRenommages(
+  ProgressionSync p,
+  Map<String, Renommage> renommages, {
+  Set<String> titresLecons = const {},
+  Set<String> titresBase = const {},
+  Horloge? horloge,
+}) {
+  final supprimees = p.leconsBaseSupprimees.toSet();
+  final presents = {...titresLecons, ...titresBase.difference(supprimees)};
+  final etoiles = Map<String, List<bool>>.from(p.etoiles);
+  final cartes = Map<String, String>.from(p.cartesDiamant);
+  final vus = Map<String, List<String>>.from(p.seanceVus);
+  final lecture = Memoire.lire(p.memoireJson, horloge: horloge);
+  final masquees = p.questionsMasquees.toSet();
+  var derniere = p.derniereLeconImportee;
+
+  // Dans l'ordre : A devenu B puis C arrive bien à C.
+  final ordre = renommages.entries.toList()
+    ..sort((a, b) => a.value.le.compareTo(b.value.le));
+  for (final e in ordre) {
+    final de = e.key;
+    final r = e.value;
+    if (r.vers.isEmpty || r.vers == de || presents.contains(de)) continue;
+    final deplacees = etoiles.remove(de);
+    if (deplacees != null) {
+      final la = etoiles[r.vers] ?? const [false, false, false];
+      etoiles[r.vers] = [for (var i = 0; i < 3; i++) deplacees[i] || la[i]];
+    }
+    final carte = _maxDateStr(cartes.remove(de), cartes[r.vers]);
+    if (carte != null) cartes[r.vers] = carte;
+    final liste = vus.remove(de);
+    if (liste != null) {
+      vus[r.vers] = {...liste, ...?vus[r.vers]}.toList()..sort();
+    }
+    lecture.memoire.migrerCles(r.cles);
+    for (final c in r.cles.entries) {
+      if (masquees.remove(c.key)) masquees.add(c.value);
+    }
+    if (derniere == de) derniere = r.vers;
+  }
+
+  return ProgressionSync(
+    diamants: p.diamants,
+    diamantsModifieLe: p.diamantsModifieLe,
+    resetLe: p.resetLe,
+    derniereLeconImportee: derniere,
+    revisionDiamantsJour: p.revisionDiamantsJour,
+    etoiles: etoiles,
+    cartesDiamant: cartes,
+    seanceVus: vus,
+    // Une mémoire illisible est laissée telle quelle.
+    memoireJson: lecture.corrompue
+        ? p.memoireJson
+        : lecture.memoire.toJsonString(),
+    leconsBaseSupprimees: p.leconsBaseSupprimees,
+    questionsMasquees: masquees.toList()..sort(),
+    renommages: renommages,
+  );
+}
+
 ResultatFusionProgression fusionnerProgression(
+  ProgressionSync locale,
+  ProgressionSync? distante, {
+  Horloge? horloge,
+  Set<String> titresLecons = const {},
+  Set<String> titresBase = const {},
+}) {
+  final choix = _choisirProgression(locale, distante, horloge: horloge);
+  // Les renommages des deux côtés sont toujours gardés, même après une remise
+  // à zéro.
+  final renommages = fusionnerRenommages(
+    locale.renommages,
+    distante?.renommages ?? const {},
+  );
+  if (renommages.isEmpty) return choix;
+  final fusionnee = appliquerRenommages(
+    choix.fusionnee,
+    renommages,
+    titresLecons: titresLecons,
+    titresBase: titresBase,
+    horloge: horloge,
+  );
+  final json = fusionnee.toJsonString();
+  return ResultatFusionProgression(
+    fusionnee: fusionnee,
+    doitEnvoyer: distante == null || json != distante.toJsonString(),
+    modifieLocalement: json != locale.toJsonString(),
+  );
+}
+
+ResultatFusionProgression _choisirProgression(
   ProgressionSync locale,
   ProgressionSync? distante, {
   Horloge? horloge,

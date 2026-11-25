@@ -9,6 +9,7 @@ import '../logic/dictee_logic.dart';
 import '../logic/lecon_json_logic.dart';
 import '../logic/memoire.dart';
 import '../logic/parcours_logic.dart';
+import '../logic/renommage_logic.dart';
 import '../logic/seance_logic.dart';
 import '../logic/trophees_logic.dart';
 import '../models/lesson_model.dart';
@@ -84,6 +85,12 @@ class _HomeScreenState extends State<HomeScreen> {
   late final Set<String> _initialTitles = {
     for (final lessons in InitialDatabase.data.values)
       for (final l in lessons) l.titre,
+  };
+
+  /// Leçons de base telles quelles (comparées par identité). Une leçon qui en
+  /// remplace une sous le même titre n'en fait pas partie : elle s'enregistre.
+  final Set<LessonModel> _leconsDeBase = {
+    for (final lessons in InitialDatabase.data.values) ...lessons,
   };
 
   @override
@@ -270,11 +277,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _saveCustomLessons() async {
     final prefs = await SharedPreferences.getInstance();
-    // On ne sauvegarde que les leçons absentes de la base initiale
+    // On ne sauvegarde pas les leçons de base restées telles quelles.
     final Map<String, List<Map<String, dynamic>>> toSave = {};
     _database.forEach((matiere, lessons) {
       final custom = lessons
-          .where((l) => !_initialTitles.contains(l.titre))
+          .where((l) => !_leconsDeBase.contains(l))
           .map((l) => l.toJson())
           .toList();
       if (custom.isNotEmpty) toSave[matiere] = custom;
@@ -688,6 +695,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final vus = _motsVus.putIfAbsent(titre, () => {});
     if (!vus.add(cle)) return;
     final prefs = await SharedPreferences.getInstance();
+    // On complète ce qui est enregistré, on ne l'écrase jamais.
+    vus.addAll(prefs.getStringList('seance_vus_$titre') ?? const []);
     await prefs.setStringList('seance_vus_$titre', vus.toList()..sort());
     LaboSyncService().signalerChangementLocal();
   }
@@ -704,7 +713,7 @@ class _HomeScreenState extends State<HomeScreen> {
       MaterialPageRoute(
         builder: (_) => DicteeEditionView(
           initiale: LeconImportee(ancienne.matiere, ancienne.lecon),
-          titresExistants: {
+          titresInterdits: {
             for (final r in _toutes)
               if (r.lecon.titre != titre) r.lecon.titre,
           },
@@ -714,22 +723,6 @@ class _HomeScreenState extends State<HomeScreen> {
     if (res == null || !mounted) return;
     final nouveau = res.lecon.titre;
     if (nouveau != titre) {
-      // Une autre leçon écrasée (confirmé) : elle laisse sa place.
-      final ecrasees = [
-        for (final r in _toutes)
-          if (r.lecon.titre == nouveau) r,
-      ];
-      setState(() {
-        for (final m in _database.keys.toList()) {
-          _database[m]!.removeWhere((l) => l.titre == nouveau);
-          if (_database[m]!.isEmpty) _database.remove(m);
-        }
-      });
-      for (final r in ecrasees) {
-        if (r.matiere != res.matiere && !_initialTitles.contains(nouveau)) {
-          LaboSyncService().signalerSuppressionLecon(r.matiere, nouveau);
-        }
-      }
       // Étoiles, mots découverts et synchro suivent le nouveau titre.
       await _renommerLecon(titre, nouveau);
       if (!mounted) return;
@@ -780,7 +773,7 @@ class _HomeScreenState extends State<HomeScreen> {
       for (final r in _toutes)
         if (r.lecon.titre == newLesson.titre &&
             r.matiere != matiere &&
-            !_initialTitles.contains(newLesson.titre))
+            !_leconsDeBase.contains(r.lecon))
           r.matiere,
     ];
     for (final m in deplacees) {
@@ -803,9 +796,13 @@ class _HomeScreenState extends State<HomeScreen> {
     });
     SharedPreferences.getInstance()
         .then((prefs) async {
+          final titre = newLesson.titre;
           if (!newLesson.estDictee) {
-            await prefs.setString('derniere_lecon_importee', newLesson.titre);
+            await prefs.setString('derniere_lecon_importee', titre);
           }
+          await _noterBaseRetiree(prefs, titre);
+          await _annulerRenommage(prefs, titre);
+          _relireProgression(prefs, newLesson);
         })
         .then((_) => _saveCustomLessons())
         .then((_) {
@@ -825,10 +822,53 @@ class _HomeScreenState extends State<HomeScreen> {
         });
   }
 
+  /// Une leçon de base renommée, remplacée ou supprimée ne doit pas revenir.
+  Future<void> _noterBaseRetiree(SharedPreferences prefs, String titre) async {
+    if (!_initialTitles.contains(titre)) return;
+    final supprimees = {
+      ...?prefs.getStringList('deleted_initial_lessons'),
+      titre,
+    };
+    await prefs.setStringList(
+      'deleted_initial_lessons',
+      supprimees.toList()..sort(),
+    );
+  }
+
+  /// Une leçon porte de nouveau [titre] : sa progression ne doit plus suivre un
+  /// ancien renommage.
+  Future<void> _annulerRenommage(SharedPreferences prefs, String titre) async {
+    final r = lireRenommages(prefs.getString(kCleRenommages));
+    if (r[titre]?.vers.isEmpty ?? true) return;
+    r[titre] = Renommage('', DateTime.now().toUtc().toIso8601String());
+    await prefs.setString(kCleRenommages, ecrireRenommages(r));
+  }
+
+  /// Relit la progression déjà enregistrée sous ce titre (leçon supprimée puis
+  /// réimportée, par exemple).
+  void _relireProgression(SharedPreferences prefs, LessonModel l) {
+    if (!mounted) return;
+    setState(() {
+      final avant = _etoilesDe(l.titre);
+      _lessonsRewards[l.titre] = [
+        for (var i = 0; i < 3; i++)
+          avant[i] ||
+              (prefs.getBool('${l.titre}_star_${_getStarKey(i)}') ?? false),
+      ];
+      if (l.estDictee) {
+        _motsVus
+            .putIfAbsent(l.titre, () => {})
+            .addAll(prefs.getStringList('seance_vus_${l.titre}') ?? const []);
+      }
+    });
+  }
+
   Future<void> _renommerLecon(String ancienTitre, String nouveauTitre) async {
     final propre = nouveauTitre.trim();
     if (propre.isEmpty || propre == ancienTitre) return;
     String? matiereTrouvee;
+    var etaitDeBase = false;
+    final cles = <String, String>{};
     setState(() {
       _cacheQuestions = null;
       for (final m in _database.keys) {
@@ -836,6 +876,8 @@ class _HomeScreenState extends State<HomeScreen> {
         for (var i = 0; i < liste.length; i++) {
           if (liste[i].titre == ancienTitre) {
             matiereTrouvee = m;
+            etaitDeBase = _leconsDeBase.contains(liste[i]);
+            cles.addAll(clesRenommees(liste[i], propre));
             liste[i] = liste[i].copyWith(titre: propre);
           }
         }
@@ -848,12 +890,26 @@ class _HomeScreenState extends State<HomeScreen> {
       final motsVus = _motsVus.remove(ancienTitre);
       if (motsVus != null) _motsVus[propre] = motsVus;
     });
+    final matiere = matiereTrouvee;
+    if (matiere == null) return;
 
     final prefs = await SharedPreferences.getInstance();
+    // Noté en premier : la synchro fera suivre ce qui reste sous l'ancien titre.
+    await _annulerRenommage(prefs, propre);
+    final renommages = lireRenommages(prefs.getString(kCleRenommages));
+    renommages[ancienTitre] = Renommage(
+      propre,
+      DateTime.now().toUtc().toIso8601String(),
+      cles,
+    );
+    await prefs.setString(kCleRenommages, ecrireRenommages(renommages));
+    await _noterBaseRetiree(prefs, ancienTitre);
+
     for (final s in ['astuces', 'train', 'quiz']) {
       final v = prefs.getBool('${ancienTitre}_star_$s');
       if (v != null) {
-        await prefs.setBool('${propre}_star_$s', v);
+        final deja = prefs.getBool('${propre}_star_$s') ?? false;
+        await prefs.setBool('${propre}_star_$s', v || deja);
         await prefs.remove('${ancienTitre}_star_$s');
       }
     }
@@ -864,22 +920,25 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     final vus = prefs.getStringList('seance_vus_$ancienTitre');
     if (vus != null) {
-      await prefs.setStringList('seance_vus_$propre', vus);
+      await prefs.setStringList(
+        'seance_vus_$propre',
+        {...vus, ...?prefs.getStringList('seance_vus_$propre')}.toList(),
+      );
       await prefs.remove('seance_vus_$ancienTitre');
     }
     if (prefs.getString('derniere_lecon_importee') == ancienTitre) {
       await prefs.setString('derniere_lecon_importee', propre);
     }
+    await MemoireService().migrer(cles);
+    await QuestionsMasqueesService().migrer(cles);
     await _saveCustomLessons();
-    if (matiereTrouvee != null) {
-      if (!_initialTitles.contains(ancienTitre)) {
-        LaboSyncService().signalerSuppressionLecon(matiereTrouvee!, ancienTitre);
-      }
-      LaboSyncService().signalerChangementLocal(
-        matiereAjoutee: matiereTrouvee,
-        titreAjoute: propre,
-      );
+    if (!etaitDeBase) {
+      LaboSyncService().signalerSuppressionLecon(matiere, ancienTitre);
     }
+    LaboSyncService().signalerChangementLocal(
+      matiereAjoutee: matiere,
+      titreAjoute: propre,
+    );
   }
 
   void _remplacerLecon(String titre) {
@@ -912,11 +971,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _supprimerLecon(String titre) {
     Navigator.pop(context); // ferme l'Espace Parent
-    final estInitiale = _initialTitles.contains(titre);
     final aSupprimerSync = <(String, String)>[];
     for (final m in _database.keys) {
       for (final l in _database[m]!) {
-        if (l.titre == titre && !_initialTitles.contains(l.titre)) {
+        if (l.titre == titre && !_leconsDeBase.contains(l)) {
           aSupprimerSync.add((m, l.titre));
         }
       }
@@ -933,16 +991,8 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     });
     Future(() async {
-      if (estInitiale) {
-        final prefs = await SharedPreferences.getInstance();
-        final supprimees =
-            (prefs.getStringList('deleted_initial_lessons') ?? const [])
-                .toSet()
-              ..add(titre);
-        await prefs.setStringList(
-          'deleted_initial_lessons',
-          supprimees.toList()..sort(),
-        );
+      if (_initialTitles.contains(titre)) {
+        await _noterBaseRetiree(await SharedPreferences.getInstance(), titre);
         LaboSyncService().signalerChangementLocal();
       }
       await _saveCustomLessons();

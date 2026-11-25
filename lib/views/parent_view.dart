@@ -14,6 +14,7 @@ import '../services/questions_masquees_service.dart';
 import '../services/settings_service.dart';
 import '../widgets/dialogue_cle_gemini.dart';
 import '../widgets/dialogue_sync_firebase.dart';
+import 'dictee_edition_view.dart';
 import 'exercise_view.dart';
 
 class ParentView extends StatefulWidget {
@@ -185,7 +186,7 @@ class _ParentViewState extends State<ParentView> {
     if (nouveau == null || nouveau.isEmpty || nouveau == ancien) return;
     // Deux leçons de même titre partageraient leurs étoiles, et l'une des deux
     // disparaîtrait au prochain lancement.
-    if (_titres.contains(nouveau)) {
+    if (titreDejaPris(nouveau, _titres.where((t) => t != ancien))) {
       _message("Une autre leçon porte déjà ce titre.");
       return;
     }

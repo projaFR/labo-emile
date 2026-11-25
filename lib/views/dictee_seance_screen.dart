@@ -124,12 +124,8 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
   }
 
   void _verifier() {
-    var texte = _champ.text;
     // Verbes : accepter aussi « tu admires » quand seul le verbe est demandé.
-    if (_item.type == TypeItem.forme && !saisieJuste(_item.attendu, texte)) {
-      final sansPronom = decomposerForme(texte).verbe;
-      if (saisieJuste(_item.attendu, sansPronom)) texte = sansPronom;
-    }
+    final texte = saisieForme(_item, _champ.text);
     final evenement = _saisie.valider(texte);
     if (evenement == EvenementSaisie.ignore) {
       _donnerFocus();

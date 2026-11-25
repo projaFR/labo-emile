@@ -317,13 +317,16 @@ class _ImportLeconViewState extends State<ImportLeconView> {
   }) async {
     var matiere = importee.matiere;
     var lecon = importee.lecon;
+    // Un remplacement garde toujours le titre et le niveau de la leçon, quel
+    // que soit le chemin (photo ou code collé). Un code collé hors remplacement
+    // garde son propre niveau.
+    var niv = widget.niveauForce;
     if (avecNiveau) {
-      final niv = widget.niveauForce ??
-        (SettingsService().niveauActif == 'Tous'
-            ? 'CE2'
-            : SettingsService().niveauActif);
-      lecon = lecon.copyWith(titre: widget.titreForce, niveau: niv);
+      niv ??= SettingsService().niveauActif == 'Tous'
+          ? 'CE2'
+          : SettingsService().niveauActif;
     }
+    lecon = lecon.copyWith(titre: widget.titreForce, niveau: niv);
     if (lecon.estDictee) {
       final res = await Navigator.of(context).push<LeconImportee>(
         MaterialPageRoute(

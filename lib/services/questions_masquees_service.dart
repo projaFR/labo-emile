@@ -37,6 +37,14 @@ class QuestionsMasqueesService extends ChangeNotifier {
     await _enregistrer();
   }
 
+  /// Fait suivre les questions masquées d'une leçon renommée.
+  Future<void> migrer(Map<String, String> cles) async {
+    await charger();
+    if (!cles.keys.any(_masquees.contains)) return;
+    _masquees = {for (final c in _masquees) cles[c] ?? c};
+    await _enregistrer();
+  }
+
   Future<void> _enregistrer() async {
     final prefs = await SharedPreferences.getInstance();
     final liste = _masquees.toList()..sort();

@@ -190,6 +190,13 @@ class EtatQuestion {
   }
 }
 
+/// Entre deux états d'une même question, celui qui reflète le plus de travail.
+EtatQuestion meilleurEtat(EtatQuestion a, EtatQuestion b) {
+  if (a.reps != b.reps) return a.reps > b.reps ? a : b;
+  if (a.boite != b.boite) return a.boite > b.boite ? a : b;
+  return a.retour.compareTo(b.retour) >= 0 ? a : b;
+}
+
 /// Résultat d'une lecture du stockage.
 class LectureMemoire {
   final Memoire memoire;
@@ -346,6 +353,20 @@ class Memoire {
   /// Nombre de questions de [refs] suivies (déjà répondues au moins une fois).
   int nombreSuiviesParmi(Iterable<RefQuestion> refs) =>
       {for (final r in refs) r.cle}.where(_etats.containsKey).length;
+
+  /// Déplace les états vers leurs nouvelles clés (leçon renommée). Si la
+  /// nouvelle clé existe déjà, le meilleur des deux états est gardé.
+  void migrerCles(Map<String, String> cles) {
+    for (final e in cles.entries) {
+      if (e.key == e.value) continue;
+      final deplace = _etats.remove(e.key);
+      if (deplace == null) continue;
+      final present = _etats[e.value];
+      _etats[e.value] = present == null
+          ? deplace
+          : meilleurEtat(present, deplace);
+    }
+  }
 
   /// Efface toute la mémoire.
   void reinitialiser() => _etats.clear();

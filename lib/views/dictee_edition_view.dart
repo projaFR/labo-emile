@@ -30,6 +30,13 @@ Future<bool> confirmerRemplacement(BuildContext context, String titre) async {
   return ok ?? false;
 }
 
+/// Vrai si [titre] est déjà pris, majuscules ignorées (la synchro ne les
+/// distingue pas).
+bool titreDejaPris(String titre, Iterable<String> pris) {
+  final t = titre.trim().toLowerCase();
+  return pris.any((p) => p.trim().toLowerCase() == t);
+}
+
 /// Brouillon modifiable d'un mot.
 class _Brouillon {
   final TextEditingController mot;
@@ -69,10 +76,14 @@ class DicteeEditionView extends StatefulWidget {
   /// Titres déjà pris : enregistrer sous l'un d'eux demande confirmation.
   final Set<String> titresExistants;
 
+  /// Titres refusés (correction : celui d'une autre leçon).
+  final Set<String> titresInterdits;
+
   const DicteeEditionView({
     super.key,
     required this.initiale,
     this.titresExistants = const {},
+    this.titresInterdits = const {},
   });
 
   @override
@@ -137,6 +148,9 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
     }
     if (titre.isEmpty) erreur = 'Donne un titre à la dictée.';
     if (mots.isEmpty) erreur = 'Ajoute au moins un mot.';
+    if (titreDejaPris(titre, widget.titresInterdits)) {
+      erreur = 'Une autre leçon porte déjà ce titre.';
+    }
     if (erreur != null) {
       setState(() => _erreur = erreur);
       return;

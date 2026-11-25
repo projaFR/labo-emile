@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/database.dart';
+import '../logic/renommage_logic.dart';
 import '../logic/sync_logic.dart';
 import '../models/lesson_model.dart';
 import 'labo_firebase_auth.dart';
@@ -484,12 +485,16 @@ class LaboSyncService extends ChangeNotifier {
       for (final liste in InitialDatabase.data.values)
         for (final l in liste) l.titre,
     };
+    // Une leçon de base remplacée (donc notée supprimée) se synchronise comme
+    // les autres.
+    final baseSupprimees =
+        (prefs.getStringList('deleted_initial_lessons') ?? const []).toSet();
 
     final resLecons = fusionnerLecons(
       localesCustom: localesCustom,
       distantes: distantes,
       suppressionsLocales: meta.suppressionsLocales,
-      titresBase: titresBase,
+      titresBase: titresBase.difference(baseSupprimees),
       modifsLocales: meta.modifsLocales,
     );
 
@@ -520,7 +525,15 @@ class LaboSyncService extends ChangeNotifier {
       docProg?['json'] as String?,
     );
 
-    final resProg = fusionnerProgression(progLocale, progDistante);
+    final resProg = fusionnerProgression(
+      progLocale,
+      progDistante,
+      titresLecons: {
+        for (final liste in resLecons.localesFusionnees.values)
+          for (final l in liste) l.titre,
+      },
+      titresBase: titresBase,
+    );
     if (resProg.modifieLocalement) {
       await _appliquerProgressionLocale(prefs, resProg.fusionnee, meta);
     }
@@ -614,6 +627,7 @@ class LaboSyncService extends ChangeNotifier {
           prefs.getStringList('deleted_initial_lessons') ?? const [],
       questionsMasquees:
           prefs.getStringList(QuestionsMasqueesService.kCle) ?? const [],
+      renommages: lireRenommages(prefs.getString(kCleRenommages)),
     );
   }
 
@@ -653,6 +667,10 @@ class LaboSyncService extends ChangeNotifier {
     }
     for (final e in p.seanceVus.entries) {
       await prefs.setStringList('seance_vus_${e.key}', e.value);
+    }
+
+    if (p.renommages.isNotEmpty) {
+      await prefs.setString(kCleRenommages, ecrireRenommages(p.renommages));
     }
 
     await prefs.setString(MemoireService.kCle, p.memoireJson);

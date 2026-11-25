@@ -73,6 +73,14 @@ class MemoireService extends ChangeNotifier {
     onModification?.call();
   }
 
+  /// Fait suivre la mémoire d'une leçon renommée.
+  Future<void> migrer(Map<String, String> cles) async {
+    await charger();
+    memoire.migrerCles(cles);
+    notifyListeners();
+    await _sauver();
+  }
+
   /// Efface la mémoire par question (ne touche à rien d'autre : ni diamants,
   /// ni étoiles, ni leçons).
   Future<void> reinitialiser() async {

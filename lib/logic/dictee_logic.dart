@@ -300,6 +300,9 @@ class ItemDictee {
   final String indice;
   final bool ancien;
 
+  /// Verbes : le pronom attendu (« tu », « j' »), vide s'il n'y en a pas.
+  final String pronom;
+
   const ItemDictee({
     required this.type,
     required this.cle,
@@ -310,6 +313,7 @@ class ItemDictee {
     required this.consigne,
     required this.indice,
     this.ancien = false,
+    this.pronom = '',
   });
 }
 
@@ -407,9 +411,36 @@ ItemDictee itemForme(String langue, FormeVerbe f) {
     aDire: aDire,
     avant: avant,
     apres: apres,
+    pronom: d.pronom,
     consigne: 'Écris le verbe « ${f.verbe.mot} » au présent.',
     indice: 'Pense à la fin du verbe$qui. Regarde les lettres en rouge.',
   );
+}
+
+/// Pronoms d'une même personne, interchangeables.
+const List<Set<String>> _memePersonne = [
+  {'il', 'elle', 'on'},
+  {'ils', 'elles'},
+  {'he', 'she', 'it'},
+];
+
+/// Quand seul le verbe est demandé, « tu admires » est aussi accepté : renvoie
+/// alors le verbe seul. Avec un autre pronom ou sans l'élision (« je admire »),
+/// la saisie est rendue telle quelle, donc corrigée.
+String saisieForme(ItemDictee item, String texte) {
+  if (item.type != TypeItem.forme || item.pronom.isEmpty) return texte;
+  final attendu = item.pronom.toLowerCase();
+  final pronoms = {attendu, ...attendu.split('/')};
+  for (final groupe in _memePersonne) {
+    if (pronoms.any(groupe.contains)) pronoms.addAll(groupe);
+  }
+  for (final p in pronoms) {
+    final colle = p.endsWith("'") || p.endsWith('’');
+    if (saisieJuste('$p${colle ? '' : ' '}${item.attendu}', texte)) {
+      return item.attendu;
+    }
+  }
+  return texte;
 }
 
 ItemDictee itemPhrase(String phrase) => ItemDictee(

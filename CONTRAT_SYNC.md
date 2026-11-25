@@ -18,7 +18,9 @@ Les collections du Labo sont **complètement séparées** des collections de **R
    - `supprimee` (boolean) : `true` si la leçon a été supprimée dans l'Espace Parent (pour propager la suppression sans ressusciter la leçon sur l'autre appareil).
 
 2. **`labo_progression/emile`** — progression fusionnée d'Émile :
-   - `json` (string) : JSON contenant `diamants`, `diamantsModifieLe`, `resetLe`, `derniereLeconImportee`, `revisionDiamantsJour`, `etoiles`, `cartesDiamant`, `seanceVus`, `memoireJson`.
+   - `json` (string) : JSON contenant `diamants`, `diamantsModifieLe`, `resetLe`, `derniereLeconImportee`, `revisionDiamantsJour`, `etoiles`, `cartesDiamant`, `seanceVus`, `memoireJson`, et en option `leconsBaseSupprimees`, `questionsMasquees`, `renommages`.
+   - `renommages` (2.0.20) : `{ancienTitre: {vers, le, cles}}` ; `cles` associe les anciennes clés de questions aux nouvelles. Le plus récent (`le`) gagne, `vers` vide annule. Après fusion, la progression d'un ancien titre qu'aucune leçon ne porte rejoint `vers`.
+   - Une leçon de base notée dans `leconsBaseSupprimees` puis remplacée sous le même titre se synchronise dans `labo_lecons`.
    - `modifieLe` (string) : horodatage ISO-8601 UTC de la dernière mise à jour.
 
 ---
