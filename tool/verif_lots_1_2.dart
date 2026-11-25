@@ -303,57 +303,33 @@ Future<void> main() async {
   }
   assert(erreurQuota.contains('Limite gratuite Gemini atteinte'));
 
-  // 5d. Découverte automatique de modèle Gemini (priorité flash-lite, repli 404/429/timeout).
-  final classes = classerModelesGeminiDisponibles([
-    {
-      'name': 'models/text-embedding-004',
-      'supportedGenerationMethods': ['embedContent'],
-    },
-    {
-      'name': 'models/gemini-2.5-flash-image',
-      'supportedGenerationMethods': ['generateContent'],
-    },
-    {
-      'name': 'models/gemini-3.8-flash',
-      'supportedGenerationMethods': ['generateContent'],
-    },
-    {
-      'name': 'models/gemini-3.5-flash-lite',
-      'supportedGenerationMethods': ['generateContent'],
-    },
-    {
-      'name': 'models/gemini-3.1-flash-lite',
-      'supportedGenerationMethods': ['generateContent'],
-    },
-  ], exclus: const {'gemini-3.1-flash-lite'});
+  // 5d. Liste des modèles de la clé, puis ordre automatique et repli.
+  final liste = modelesGeminiDepuisListe([
+    for (final (nom, methode) in [
+      ('text-embedding-004', 'embedContent'),
+      ('gemini-2.5-flash-image', 'generateContent'),
+      ('gemini-3.8-flash', 'generateContent'),
+      ('gemini-3.5-flash-lite', 'generateContent'),
+      ('gemini-4-hydrogen', 'generateContent'),
+    ])
+      {
+        'name': 'models/$nom',
+        'supportedGenerationMethods': [methode],
+      },
+  ]);
+  assert(liste.length == 3 && liste.last.id == 'gemini-4-hydrogen');
   assert(
-    classes.length == 2 &&
-        classes.first == 'gemini-3.8-flash' &&
-        classes.last == 'gemini-3.5-flash-lite',
+    ordreAutomatiqueGemini(liste.map((m) => m.id)).join(',') ==
+        'gemini-3.8-flash,gemini-3.5-flash-lite',
   );
 
-  reinitialiserModeleGeminiCache();
   final cheminsAppeles = <String>[];
   final clientRepli404 = MockClient((req) async {
     cheminsAppeles.add('${req.method} ${req.url.path}');
-    if (req.method == 'POST' &&
-        req.url.path.contains(kModeleGeminiRapide)) {
-      return http.Response('{}', 404);
-    }
-    if (req.method == 'POST' && req.url.path.contains(kModeleGeminiLecon)) {
-      final body = jsonDecode(req.body) as Map<String, dynamic>;
-      final genCfg = body['generationConfig'] as Map<String, dynamic>;
-      assert(!genCfg.containsKey('thinkingConfig'));
-      return http.Response('{"error":{"code":404}}', 404);
-    }
     if (req.method == 'GET' && req.url.path == '/v1beta/models') {
       return http.Response(
         jsonEncode({
           'models': [
-            {
-              'name': 'models/text-embedding-004',
-              'supportedGenerationMethods': ['generateContent'],
-            },
             {
               'name': 'models/gemini-3.1-flash-lite',
               'supportedGenerationMethods': ['generateContent'],
@@ -363,7 +339,7 @@ Future<void> main() async {
         200,
       );
     }
-    if (req.method == 'POST' && req.url.path.contains('gemini-3.1-flash-lite')) {
+    if (req.url.path.contains('gemini-3.1-flash-lite')) {
       return http.Response(
         jsonEncode({
           'candidates': [
@@ -380,7 +356,10 @@ Future<void> main() async {
         headers: {'content-type': 'application/json; charset=utf-8'},
       );
     }
-    return http.Response('{}', 500);
+    final body = jsonDecode(req.body) as Map<String, dynamic>;
+    final genCfg = body['generationConfig'] as Map<String, dynamic>;
+    assert(!genCfg.containsKey('thinkingConfig'));
+    return http.Response('{"error":{"code":404}}', 404);
   });
 
   final r404 = await genererLeconDepuisPhotos(
@@ -389,26 +368,13 @@ Future<void> main() async {
     client: clientRepli404,
   );
   assert(r404.lecon.titre == 'Le pluriel des noms en -ou');
-  assert(cheminsAppeles.length == 4);
-  assert(cheminsAppeles[1].contains(kModeleGeminiRapide));
-  assert(cheminsAppeles[2] == 'GET /v1beta/models');
-  assert(cheminsAppeles[3].contains('gemini-3.1-flash-lite'));
-
-  // Le cache garde maintenant gemini-3.1-flash-lite : plus aucun 404 au tour suivant.
-  await genererLeconDepuisPhotos(
-    apiKey: 'AIzaCleTest',
-    photos: [photo],
-    client: clientRepli404,
-  );
-  assert(
-    cheminsAppeles.length == 5 &&
-        cheminsAppeles[4].contains('gemini-3.1-flash-lite'),
-  );
-  reinitialiserModeleGeminiCache();
+  assert(cheminsAppeles.length == 3);
+  assert(cheminsAppeles[0].contains(kModeleGeminiLecon));
+  assert(cheminsAppeles[1] == 'GET /v1beta/models');
+  assert(cheminsAppeles[2].contains('gemini-3.1-flash-lite'));
 
   // 5e. Repli automatique sur 429 et sur timeout vers un autre modèle disponible.
   for (final simulerTimeout in [false, true]) {
-    reinitialiserModeleGeminiCache();
     final clientRepliPerf = MockClient((req) async {
       if (req.method == 'POST' && req.url.path.contains(kModeleGeminiLecon)) {
         if (simulerTimeout) {
@@ -461,7 +427,6 @@ Future<void> main() async {
     );
     assert(rRepli.lecon.titre == 'Le pluriel des noms en -ou');
   }
-  reinitialiserModeleGeminiCache();
 
   stdout.writeln('OK: toutes les assertions des lots 1 et 2 ont reussi.');
 }

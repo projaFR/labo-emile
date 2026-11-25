@@ -263,7 +263,6 @@ void main() {
       String? modele,
       bool dictee = false,
     }) async {
-      reinitialiserModeleGeminiCache();
       try {
         await genererLeconDepuisPhotos(
           apiKey: 'AIzaSecrete',
@@ -279,66 +278,11 @@ void main() {
       fail('une erreur était attendue');
     }
 
-    List<String> classer(List<String> noms) => classerModelesGeminiDisponibles([
-      for (final m in noms)
-        {
-          'name': 'models/$m',
-          'supportedGenerationMethods': ['generateContent'],
-        },
-    ]);
-
-    test('menu : alias et Flash-Lite en tête, jamais de nom de code', () {
-      final menu = filtrerModelesPourMenu(
-        classer([
-          'gemini-4-hydrogen',
-          'gemini-4.0-flash-neon',
-          'gemini-3.9-flash-preview',
-          'gemini-3.8-flash',
-          'gemini-3.7-flash',
-          'gemini-3.6-flash',
-          'gemini-3.5-flash',
-          'gemini-3.5-flash-001',
-          'gemini-3.5-flash-lite',
-          'gemini-3.8-flash-lite',
-          'gemini-flash-latest',
-          'gemini-flash-lite-latest',
-        ]),
-      );
-      expect(menu, [
-        'gemini-flash-latest',
-        'gemini-flash-lite-latest',
-        'gemini-3.8-flash',
-        'gemini-3.8-flash-lite',
-        'gemini-3.7-flash',
-        'gemini-3.6-flash',
-      ]);
-      expect(libelleModeleGemini(menu[1]), contains('Flash-Lite'));
-      expect(libelleModeleGemini(menu[3]), contains('Flash-Lite'));
-      expect(libelleModeleGemini(menu[2]), isNot(contains('Lite')));
-      expect(libelleModeleGemini('gemini-4-hydrogen'), 'gemini-4-hydrogen');
-
-      // Sans alias : le Flash-Lite stable le plus récent reste proposé.
-      final sansAlias = filtrerModelesPourMenu(
-        classer([
-          for (var v = 1; v <= 7; v++) 'gemini-3.$v-flash',
-          'gemini-2.0-flash-lite',
-          'gemini-2.5-flash-lite',
-        ]),
-      );
-      expect(sansAlias.length, 6);
-      expect(sansAlias.first, 'gemini-2.5-flash-lite');
-    });
-
-    test('ordre automatique : leçon et dictée', () async {
+    test('ordre automatique : la qualité d’abord, dictée comprise', () async {
       for (final dictee in [false, true]) {
         final appeles = <String>[];
         await echec(faux(appeles, {}), dictee: dictee);
-        expect(
-          appeles,
-          dictee
-              ? [kModeleGeminiRapide, kModeleGeminiLecon]
-              : [kModeleGeminiLecon, kModeleGeminiRapide],
-        );
+        expect(appeles, [kModeleGeminiLecon, kModeleGeminiRapide]);
       }
     });
 
@@ -353,14 +297,20 @@ void main() {
             'gemini-2.0-flash',
             'gemini-1.5-flash',
             'gemini-1.0-flash',
+            kModeleGeminiRapide,
           ],
         ),
       );
       expect(appeles.length, kMaxEssaisGemini);
-      expect(appeles.sublist(2), ['gemini-2.0-flash', 'gemini-1.5-flash']);
+      expect(appeles, [
+        kModeleGeminiLecon,
+        'gemini-2.0-flash',
+        'gemini-1.5-flash',
+        'gemini-1.0-flash',
+      ]);
       expect(e.message, contains('trop de temps'));
       expect(e.details, contains('$kModeleGeminiLecon : délai dépassé'));
-      expect(e.details, contains('$kModeleGeminiRapide : 404'));
+      expect(e.details, contains('gemini-2.0-flash : 404'));
       expect('${e.message}${e.details}', isNot(contains('secret')));
       expect('${e.message}${e.details}', isNot(contains('AIza')));
 
@@ -372,25 +322,22 @@ void main() {
     });
 
     test('délai du 1er modèle : le secours réussit', () async {
-      reinitialiserModeleGeminiCache();
       final appeles = <String>[];
       await genererLeconDepuisPhotos(
         apiKey: 'AIza123',
         photos: [photo],
         feuilleDictee: true,
         client: faux(appeles, {
-          kModeleGeminiRapide: 0,
-          kModeleGeminiLecon: 200,
+          kModeleGeminiLecon: 0,
+          kModeleGeminiRapide: 200,
         }),
         delaiParEssai: const Duration(milliseconds: 60),
       );
-      expect(appeles, [kModeleGeminiRapide, kModeleGeminiLecon]);
-      reinitialiserModeleGeminiCache();
+      expect(appeles, [kModeleGeminiLecon, kModeleGeminiRapide]);
     });
 
     test('attente totale bornée', () async {
       final appeles = <String>[];
-      reinitialiserModeleGeminiCache();
       await expectLater(
         genererLeconDepuisPhotos(
           apiKey: 'AIza123',

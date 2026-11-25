@@ -161,7 +161,6 @@ void main() {
           200,
         );
       });
-      reinitialiserModeleGeminiCache();
       final res = await genererLeconDepuisPhotos(
         apiKey: 'cle-de-test',
         photos: [

@@ -14,6 +14,8 @@ import '../services/settings_service.dart';
 import '../theme.dart';
 import '../widgets/badge_rond.dart';
 import '../widgets/dialogue_cle_gemini.dart';
+import '../widgets/dialogue_modeles_gemini.dart';
+import 'comparer_modeles_view.dart';
 import 'dictee_edition_view.dart';
 
 /// Import d'une leçon : création directe depuis une photo (Gemini sur Android
@@ -28,6 +30,9 @@ class ImportLeconView extends StatefulWidget {
   final Set<String> titresExistants;
   final Set<String> titresDictees;
 
+  /// Fabrique du client réseau pour Gemini (faux client dans les tests).
+  final http.Client Function()? nouveauClient;
+
   const ImportLeconView({
     super.key,
     required this.onLessonImported,
@@ -35,6 +40,7 @@ class ImportLeconView extends StatefulWidget {
     this.niveauForce,
     this.titresExistants = const {},
     this.titresDictees = const {},
+    this.nouveauClient,
   });
 
   @override
@@ -50,6 +56,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
   final List<PhotoLecon> _photos = [];
   String? _cleGemini;
   String? _modelePrefere;
+  String? _nomModelePrefere;
   bool _chargementModeles = false;
   bool _cleChargee = false;
   UtilisationGeminiJour? _utilisationGemini;
@@ -68,11 +75,13 @@ class _ImportLeconViewState extends State<ImportLeconView> {
   Future<void> _chargerCle() async {
     final cle = await lireCleGemini();
     final modele = await lireModeleGeminiPrefere();
+    final nomModele = await lireNomModeleGeminiPrefere();
     final util = await GeminiQuotaStore.charger();
     if (!mounted) return;
     setState(() {
       _cleGemini = cle;
       _modelePrefere = modele;
+      _nomModelePrefere = nomModele;
       _utilisationGemini = util;
       _cleChargee = true;
     });
@@ -85,86 +94,37 @@ class _ImportLeconViewState extends State<ImportLeconView> {
       _chargementModeles = true;
       _erreurPhoto = null;
     });
-    final client = http.Client();
+    final nouveauClient = widget.nouveauClient ?? http.Client.new;
+    final client = nouveauClient();
     try {
-      final bruts = await listerModelesGeminiCompatibles(
+      final modeles = await listerModelesGeminiCompatibles(
         client: client,
         apiKey: cle,
         timeout: const Duration(seconds: 15),
       );
-      final modeles = filtrerModelesPourMenu(bruts);
+      final tests = await lireTestsModelesGemini();
       if (!mounted) return;
-      final choix = await showDialog<String>(
+      // Liste reçue : plus de roue qui tourne derrière le menu.
+      setState(() => _chargementModeles = false);
+      final choix = await showDialog<ModeleGemini>(
         context: context,
-        builder: (ctx) => SimpleDialog(
-          title: const Text('🤖 Modèles Gemini disponibles'),
-          children: [
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(ctx, ''),
-              child: Row(
-                children: [
-                  Icon(
-                    _modelePrefere == null
-                        ? Icons.radio_button_checked
-                        : Icons.radio_button_off,
-                    size: 18,
-                    color: LaboPalette.encre,
-                  ),
-                  const SizedBox(width: 8),
-                  const Expanded(
-                    child: Text(
-                      '⚡ Automatique (recommandé)',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(),
-            if (modeles.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                child: Text(
-                  'Aucun modèle retourné par Google pour cette clé.',
-                  style: TextStyle(color: LaboPalette.muted, fontSize: 13),
-                ),
-              )
-            else
-              for (final m in modeles)
-                SimpleDialogOption(
-                  onPressed: () => Navigator.pop(ctx, m),
-                  child: Row(
-                    children: [
-                      Icon(
-                        _modelePrefere == m
-                            ? Icons.radio_button_checked
-                            : Icons.radio_button_off,
-                        size: 18,
-                        color: LaboPalette.encre,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          libelleModeleGemini(m),
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: _modelePrefere == m
-                                ? FontWeight.bold
-                                : FontWeight.normal,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-          ],
+        builder: (_) => DialogueModelesGemini(
+          apiKey: cle,
+          modeles: trierModelesPourMenu(modeles),
+          tests: tests,
+          modelePrefere: _modelePrefere,
+          nouveauClient: nouveauClient,
         ),
       );
-      if (choix == null || !mounted) return;
-      final nouveau = choix.isEmpty ? null : choix;
-      await enregistrerModeleGeminiPrefere(nouveau);
-      if (!mounted) return;
-      setState(() => _modelePrefere = nouveau);
+      if (choix != null) {
+        final auto = choix.id.isEmpty;
+        await enregistrerModeleGeminiPrefere(
+          auto ? null : choix.id,
+          nom: auto ? null : choix.nom,
+        );
+      }
+      // Préférence et jauge (un test compte une demande).
+      await _chargerCle();
     } on ErreurGeminiLecon catch (e) {
       if (!mounted) return;
       setState(() => _erreurPhoto = e.message);
@@ -177,6 +137,23 @@ class _ImportLeconViewState extends State<ImportLeconView> {
       client.close();
       if (mounted) setState(() => _chargementModeles = false);
     }
+  }
+
+  Future<void> _comparerModeles() async {
+    final cle = _cleGemini;
+    if (cle == null || _photos.isEmpty || _enCours) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => ComparerModelesView(
+          apiKey: cle,
+          photos: List.of(_photos),
+          commentaireParent: _precisionController.text,
+          feuilleDictee: _feuilleDictee,
+          nouveauClient: widget.nouveauClient ?? http.Client.new,
+        ),
+      ),
+    );
+    await _chargerCle();
   }
 
   @override
@@ -250,6 +227,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
     });
     var jetonsRecus = 0;
     var appelsRecus = 0;
+    final client = (widget.nouveauClient ?? http.Client.new)();
     try {
       final lecon = await genererLeconDepuisPhotos(
         apiKey: cle,
@@ -257,6 +235,8 @@ class _ImportLeconViewState extends State<ImportLeconView> {
         commentaireParent: _precisionController.text,
         feuilleDictee: _feuilleDictee,
         modelePrefere: _modelePrefere,
+        modelesEnQuota: await lireModelesGeminiEnQuota(),
+        client: client,
         surUtilisation: (jetons) {
           appelsRecus++;
           jetonsRecus += jetons;
@@ -293,6 +273,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
         () => _erreurPhoto = 'Erreur inattendue pendant la création.',
       );
     } finally {
+      client.close();
       if (mounted) setState(() => _enCours = false);
     }
   }
@@ -573,7 +554,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
             children: [
               Expanded(
                 child: Text(
-                  'Modèle : ${_modelePrefere == null ? '⚡ Automatique' : libelleModeleGemini(_modelePrefere!)}',
+                  'Modèle : ${_modelePrefere == null ? '⚡ Automatique' : _nomModelePrefere ?? _modelePrefere!}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -595,6 +576,21 @@ class _ImportLeconViewState extends State<ImportLeconView> {
                 label: const Text('Choisir', style: TextStyle(fontSize: 12)),
               ),
             ],
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: (_photos.isEmpty || _enCours)
+                  ? null
+                  : _comparerModeles,
+              icon: const Icon(Icons.compare_arrows, size: 16),
+              label: Text(
+                _photos.isEmpty
+                    ? 'Comparer deux modèles (ajoute une photo)'
+                    : 'Comparer deux modèles',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
           ),
         ],
         if (_enCours) ...[
@@ -724,12 +720,14 @@ class _ImportLeconViewState extends State<ImportLeconView> {
               children: [
                 Text('📸', style: TextStyle(fontSize: 24)),
                 SizedBox(width: 8),
-                Text(
-                  'Ajouter une leçon',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: LaboPalette.ink,
+                Flexible(
+                  child: Text(
+                    'Ajouter une leçon',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: LaboPalette.ink,
+                    ),
                   ),
                 ),
               ],
