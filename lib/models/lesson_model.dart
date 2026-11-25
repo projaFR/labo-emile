@@ -13,6 +13,13 @@ class LessonModel {
   final String titre;
   final String niveau;
   final String? succes;
+
+  /// Code de la fiche (ex. « Num4 », « G6 »). Facultatif.
+  final String? code;
+
+  /// Présent seulement pour une dictée de la semaine (ajout facultatif du
+  /// format : les leçons ordinaires n'ont pas ce champ).
+  final DicteeModel? dictee;
   final List<FlashcardModel> astuces;
   final List<ExerciseModel> exercices;
   final List<QuizModel> quiz;
@@ -21,15 +28,27 @@ class LessonModel {
     required this.titre,
     this.niveau = 'CE2',
     this.succes,
+    this.code,
+    this.dictee,
     required this.astuces,
     required this.exercices,
     required this.quiz,
   });
 
-  LessonModel copyWith({String? titre, String? niveau}) => LessonModel(
+  bool get estDictee => dictee != null;
+
+  /// [code] : null garde le code actuel, une chaîne vide l'efface.
+  LessonModel copyWith({
+    String? titre,
+    String? niveau,
+    String? code,
+    DicteeModel? dictee,
+  }) => LessonModel(
     titre: titre ?? this.titre,
     niveau: niveau ?? this.niveau,
     succes: succes,
+    code: code == null ? this.code : _texteOuNull(code),
+    dictee: dictee ?? this.dictee,
     astuces: astuces,
     exercices: exercices,
     quiz: quiz,
@@ -40,9 +59,11 @@ class LessonModel {
     if (niveau.trim().isNotEmpty && niveau.trim() != 'CE2')
       'niveau': niveau.trim(),
     if (succes != null && succes!.trim().isNotEmpty) 'succes': succes!.trim(),
+    if (code != null && code!.trim().isNotEmpty) 'code': code!.trim(),
     'astuces': astuces.map((a) => a.toJson()).toList(),
     'exercices': exercices.map((e) => e.toJson()).toList(),
     'quiz': quiz.map((q) => q.toJson()).toList(),
+    if (dictee != null) 'dictee': dictee!.toJson(),
   };
 
   factory LessonModel.fromJson(Map<String, dynamic> json) {
@@ -58,6 +79,8 @@ class LessonModel {
       titre: json['titre'] as String,
       niveau: niveau,
       succes: succes,
+      code: _texteOuNull(json['code']),
+      dictee: DicteeModel.tryFromJson(json['dictee']),
       astuces: (json['astuces'] as List)
           .map((a) => FlashcardModel.fromJson(a as Map<String, dynamic>))
           .toList(),
@@ -192,4 +215,136 @@ class QuizModel {
     options: List<String>.from(json['options']),
     indexCorrect: json['indexCorrect'] as int,
   );
+}
+
+String? _texteOuNull(Object? v) =>
+    v is String && v.trim().isNotEmpty ? v.trim() : null;
+
+String _texte(Object? v) => v is String ? v.trim() : '';
+
+List<String> _textes(Object? v) =>
+    v is List ? [for (final e in v) _texte(e)] : const [];
+
+// ── Dictée de la semaine ────────────────────────────────────────────────────
+
+const List<String> kCategoriesDictee = [
+  'nom',
+  'adjectif',
+  'verbe',
+  'mot outil',
+];
+
+/// Nombre de personnes du présent (je, tu, il, nous, vous, ils).
+const int kNbPersonnes = 6;
+
+/// Ramène une catégorie écrite librement à une des [kCategoriesDictee].
+String normaliserCategorie(String brut) {
+  final c = brut.trim().toLowerCase();
+  if (c.startsWith('nom') || c == 'noun') return 'nom';
+  if (c.startsWith('adj')) return 'adjectif';
+  if (c.startsWith('verb')) return 'verbe';
+  return 'mot outil';
+}
+
+/// Un mot de la feuille de dictée.
+class MotDictee {
+  /// Le mot tel qu'écrit sur la feuille, avec son déterminant.
+  final String mot;
+  final String categorie;
+
+  /// Courte phrase dite à voix haute (utile pour les homophones).
+  final String contexte;
+
+  /// Verbes seulement : présent aux 6 personnes, pronom compris (vide sinon).
+  final List<String> formes;
+
+  /// Verbes seulement : une courte phrase par forme, dans le même ordre.
+  final List<String> phrasesFormes;
+
+  const MotDictee({
+    required this.mot,
+    required this.categorie,
+    this.contexte = '',
+    this.formes = const [],
+    this.phrasesFormes = const [],
+  });
+
+  bool get estVerbe => categorie == 'verbe';
+
+  Map<String, dynamic> toJson() => {
+    'mot': mot,
+    'categorie': categorie,
+    if (contexte.isNotEmpty) 'contexte': contexte,
+    if (formes.isNotEmpty) 'formes': formes,
+    if (phrasesFormes.isNotEmpty) 'phrasesFormes': phrasesFormes,
+  };
+
+  /// null si l'entrée n'a pas de mot (ne lève jamais d'exception).
+  static MotDictee? tryFromJson(Object? json) {
+    if (json is! Map) return null;
+    final mot = _texte(json['mot']);
+    if (mot.isEmpty) return null;
+    return MotDictee(
+      mot: mot,
+      categorie: normaliserCategorie(_texte(json['categorie'])),
+      contexte: _texte(json['contexte']),
+      formes: _textes(json['formes']),
+      phrasesFormes: _textes(json['phrasesFormes']),
+    );
+  }
+}
+
+/// Contenu d'une dictée de la semaine.
+class DicteeModel {
+  /// Règle de la semaine.
+  final String regle;
+
+  /// 'fr' ou 'en'.
+  final String langue;
+  final List<MotDictee> mots;
+
+  /// Phrases de la dictée bilan blanche.
+  final List<String> phrases;
+
+  /// Jour d'ajout (AAAA-MM-JJ) : la plus récente est « la dictée de la
+  /// semaine ».
+  final String ajoutee;
+
+  const DicteeModel({
+    this.regle = '',
+    this.langue = 'fr',
+    required this.mots,
+    this.phrases = const [],
+    this.ajoutee = '',
+  });
+
+  Map<String, dynamic> toJson() => {
+    'regle': regle,
+    'langue': langue,
+    'mots': [for (final m in mots) m.toJson()],
+    if (phrases.isNotEmpty) 'phrases': phrases,
+    if (ajoutee.isNotEmpty) 'ajoutee': ajoutee,
+  };
+
+  /// Lecture tolérante : ne lève jamais d'exception, pour qu'une entrée
+  /// abîmée ne fasse pas disparaître toutes les leçons enregistrées.
+  static DicteeModel? tryFromJson(Object? json) {
+    if (json is! Map) return null;
+    final mots = json['mots'];
+    return DicteeModel(
+      regle: _texte(json['regle']),
+      langue: _texte(json['langue']).toLowerCase().startsWith('en')
+          ? 'en'
+          : 'fr',
+      mots: [
+        if (mots is List)
+          for (final m in mots) ?MotDictee.tryFromJson(m),
+      ],
+      phrases: [
+        for (final p in _textes(json['phrases']))
+          if (p.isNotEmpty) p,
+      ],
+      ajoutee: _texte(json['ajoutee']),
+    );
+  }
 }

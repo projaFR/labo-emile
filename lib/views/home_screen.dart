@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/database.dart';
 import '../logic/accueil_logic.dart';
+import '../logic/dictee_logic.dart';
+import '../logic/lecon_json_logic.dart';
 import '../logic/memoire.dart';
 import '../logic/parcours_logic.dart';
 import '../logic/seance_logic.dart';
@@ -15,11 +17,15 @@ import '../services/memoire_service.dart';
 import '../services/questions_masquees_service.dart';
 import '../services/settings_service.dart';
 import '../services/sound_service.dart';
+import '../services/voix.dart';
 import '../theme.dart';
 import '../widgets/badge_rond.dart';
 import '../widgets/confetti_couche.dart';
 import '../widgets/route_rapide.dart';
 import 'aujourdhui_view.dart';
+import 'dictee_edition_view.dart';
+import 'dictee_hub_screen.dart';
+import 'dictee_seance_screen.dart';
 import 'import_lecon_view.dart';
 import 'lecon_hub_screen.dart';
 import 'lecons_view.dart';
@@ -32,7 +38,13 @@ import 'trophees_view.dart';
 /// Conteneur de navigation : Aujourd'hui / Leçons / Trophées.
 /// Garde l'état commun (leçons, étoiles, diamants, combo).
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  /// Voix de la dictée (celle de la plateforme si absente).
+  final Voix? voix;
+
+  /// Jour courant, pour le parcours de dictée.
+  final Horloge horloge;
+
+  const HomeScreen({super.key, this.voix, this.horloge = DateTime.now});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -55,6 +67,10 @@ class _HomeScreenState extends State<HomeScreen> {
   late ConfettiController _confettiController;
   final Map<String, List<bool>> _lessonsRewards = {};
   final Map<String, int> _rangsBadgesConnus = {};
+
+  /// Dictées : clés des mots déjà découverts, par titre.
+  final Map<String, Set<String>> _motsVus = {};
+  late final Voix _voix = widget.voix ?? creerVoix();
 
   // Copie indépendante de la base initiale — évite de polluer InitialDatabase.data
   // (qui est static final et partagé) avec les leçons custom.
@@ -214,6 +230,11 @@ class _HomeScreenState extends State<HomeScreen> {
             prefs.getBool('${l.titre}_star_quiz') ?? false,
           ];
           _lessonsRewards[l.titre] = etoiles;
+          if (l.estDictee) {
+            _motsVus[l.titre] = {
+              ...?prefs.getStringList('seance_vus_${l.titre}'),
+            };
+          }
           _rangsBadgesConnus[l.titre] = badgePourLecon(
             LeconRef(matiere, l),
             etoiles,
@@ -233,6 +254,7 @@ class _HomeScreenState extends State<HomeScreen> {
           e.key: List<LessonModel>.from(e.value),
       });
     _lessonsRewards.clear();
+    _motsVus.clear();
     _loadProgress();
   }
 
@@ -551,14 +573,23 @@ class _HomeScreenState extends State<HomeScreen> {
     Navigator.of(context)
         .push(
           RouteRapide(
-            builder: (_) => LeconHubScreen(
-              lecon: r,
-              etoiles: () => _etoilesDe(r.lecon.titre),
-              maitrise: () => _memoire.maitrise(questionsDeLecon(r.lecon)),
-              nbARevoir: () => nbARevoirLecon(_memoire, r.lecon),
-              lancer: (etapes, {required complet}) =>
-                  _lancerParcours(r, etapes, complet: complet),
-            ),
+            builder: (_) => r.lecon.estDictee
+                ? DicteeHubScreen(
+                    lecon: r,
+                    etoiles: () => _etoilesDe(r.lecon.titre),
+                    memoire: () => _memoire,
+                    vus: () => _motsVus[r.lecon.titre] ?? const {},
+                    lancer: (a) => _lancerDictee(r, a),
+                    horloge: widget.horloge,
+                  )
+                : LeconHubScreen(
+                    lecon: r,
+                    etoiles: () => _etoilesDe(r.lecon.titre),
+                    maitrise: () => maitriseLecon(_memoire, r.lecon),
+                    nbARevoir: () => nbARevoirLecon(_memoire, r.lecon),
+                    lancer: (etapes, {required complet}) =>
+                        _lancerParcours(r, etapes, complet: complet),
+                  ),
           ),
         )
         .then((_) {
@@ -604,6 +635,108 @@ class _HomeScreenState extends State<HomeScreen> {
         });
   }
 
+  // ── Dictée ───────────────────────────────────────────────────────────────
+  LeconRef? get _dicteeDeLaSemaine =>
+      dicteeCourante(_toutesDuNiveau) ?? dicteeCourante(_toutes);
+
+  Future<void> _lancerDictee(LeconRef r, ActiviteDictee activite) async {
+    final d = r.lecon.dictee!;
+    final titre = r.lecon.titre;
+    final items = composerSeance(
+      activite,
+      d,
+      vus: _motsVus[titre] ?? const {},
+      memoire: _memoire,
+      autres: [
+        for (final x in _toutes)
+          if (x.lecon.titre != titre) ?x.lecon.dictee,
+      ],
+    );
+    if (items.isEmpty || _navParcours) return;
+    _navParcours = true;
+    await Navigator.of(context).push(
+      RouteRapide(
+        builder: (_) => DicteeSeanceScreen(
+          dictee: d,
+          activite: activite,
+          items: items,
+          voix: _voix,
+          confetti: _confettiController,
+          onSuccess: () => _handleSuccess(1),
+          onFailure: _handleFailure,
+          onDecouvert: (cle) => _marquerDecouvert(titre, cle),
+          onTerminee: (rates) {
+            final etoile = etoileSeance(
+              activite,
+              rates: rates,
+              toutDecouvert: motsNonDecouverts(
+                d,
+                _motsVus[titre] ?? const {},
+              ).isEmpty,
+            );
+            if (etoile) _unlockLessonStar(titre, activite.etoile!);
+            return etoile;
+          },
+        ),
+      ),
+    );
+    _navParcours = false;
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _marquerDecouvert(String titre, String cle) async {
+    final vus = _motsVus.putIfAbsent(titre, () => {});
+    if (!vus.add(cle)) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('seance_vus_$titre', vus.toList()..sort());
+    LaboSyncService().signalerChangementLocal();
+  }
+
+  /// Corriger une dictée déjà enregistrée (depuis l'Espace Parent).
+  Future<void> _corrigerDictee(String titre) async {
+    Navigator.pop(context); // ferme l'Espace Parent
+    final trouvees = _toutes.where(
+      (r) => r.lecon.titre == titre && r.lecon.estDictee,
+    );
+    if (trouvees.isEmpty) return;
+    final ancienne = trouvees.first;
+    final res = await Navigator.of(context).push<LeconImportee>(
+      MaterialPageRoute(
+        builder: (_) => DicteeEditionView(
+          initiale: LeconImportee(ancienne.matiere, ancienne.lecon),
+          titresExistants: {
+            for (final r in _toutes)
+              if (r.lecon.titre != titre) r.lecon.titre,
+          },
+        ),
+      ),
+    );
+    if (res == null || !mounted) return;
+    final nouveau = res.lecon.titre;
+    if (nouveau != titre) {
+      // Une autre leçon écrasée (confirmé) : elle laisse sa place.
+      final ecrasees = [
+        for (final r in _toutes)
+          if (r.lecon.titre == nouveau) r,
+      ];
+      setState(() {
+        for (final m in _database.keys.toList()) {
+          _database[m]!.removeWhere((l) => l.titre == nouveau);
+          if (_database[m]!.isEmpty) _database.remove(m);
+        }
+      });
+      for (final r in ecrasees) {
+        if (r.matiere != res.matiere && !_initialTitles.contains(nouveau)) {
+          LaboSyncService().signalerSuppressionLecon(r.matiere, nouveau);
+        }
+      }
+      // Étoiles, mots découverts et synchro suivent le nouveau titre.
+      await _renommerLecon(titre, nouveau);
+      if (!mounted) return;
+    }
+    _surImport(res.matiere, res.lecon);
+  }
+
   void _continuerLeconDuSoir() {
     final r = _leconDuSoir;
     if (r == null) return;
@@ -627,11 +760,32 @@ class _HomeScreenState extends State<HomeScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (context) => ImportLeconView(onLessonImported: _surImport),
+      builder: (context) => ImportLeconView(
+        onLessonImported: _surImport,
+        titresExistants: {for (final r in _toutes) r.lecon.titre},
+        titresDictees: _titresDictees,
+      ),
     );
   }
 
+  Set<String> get _titresDictees => {
+    for (final r in _toutes)
+      if (r.lecon.estDictee) r.lecon.titre,
+  };
+
   void _surImport(String matiere, LessonModel newLesson) {
+    // Même titre sous une autre matière : l'ancien document de synchro doit
+    // disparaître, sinon il reviendrait.
+    final deplacees = [
+      for (final r in _toutes)
+        if (r.lecon.titre == newLesson.titre &&
+            r.matiere != matiere &&
+            !_initialTitles.contains(newLesson.titre))
+          r.matiere,
+    ];
+    for (final m in deplacees) {
+      LaboSyncService().signalerSuppressionLecon(m, newLesson.titre);
+    }
     setState(() {
       _cacheQuestions = null;
       // Si une leçon du même titre existe déjà, on la remplace proprement
@@ -642,11 +796,17 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       if (!_database.containsKey(matiere)) _database[matiere] = [];
       _database[matiere]!.add(newLesson);
-      _derniereImportee = newLesson.titre;
+      // Une dictée a sa propre carte : elle ne change pas la leçon du soir.
+      if (!newLesson.estDictee) _derniereImportee = newLesson.titre;
+      if (newLesson.estDictee) _motsVus.putIfAbsent(newLesson.titre, () => {});
       _lessonsRewards.putIfAbsent(newLesson.titre, () => [false, false, false]);
     });
     SharedPreferences.getInstance()
-        .then((prefs) => prefs.setString('derniere_lecon_importee', newLesson.titre))
+        .then((prefs) async {
+          if (!newLesson.estDictee) {
+            await prefs.setString('derniere_lecon_importee', newLesson.titre);
+          }
+        })
         .then((_) => _saveCustomLessons())
         .then((_) {
           LaboSyncService().signalerChangementLocal(
@@ -685,6 +845,8 @@ class _HomeScreenState extends State<HomeScreen> {
       final rang = _rangsBadgesConnus.remove(ancienTitre);
       if (rang != null) _rangsBadgesConnus[propre] = rang;
       if (_derniereImportee == ancienTitre) _derniereImportee = propre;
+      final motsVus = _motsVus.remove(ancienTitre);
+      if (motsVus != null) _motsVus[propre] = motsVus;
     });
 
     final prefs = await SharedPreferences.getInstance();
@@ -742,6 +904,8 @@ class _HomeScreenState extends State<HomeScreen> {
         onLessonImported: _surImport,
         titreForce: titre,
         niveauForce: niveauActuel,
+        titresExistants: {for (final r in _toutes) r.lecon.titre},
+        titresDictees: _titresDictees,
       ),
     );
   }
@@ -849,6 +1013,7 @@ class _HomeScreenState extends State<HomeScreen> {
         onDeleteLesson: _supprimerLecon,
         onRenameLesson: _renommerLecon,
         onReplaceLesson: _remplacerLecon,
+        onEditDictee: _corrigerDictee,
         onNiveauChanged: () => setState(() {}),
       ),
     );
@@ -876,7 +1041,27 @@ class _HomeScreenState extends State<HomeScreen> {
     switch (_currentIndex) {
       case 0:
         final soir = _leconDuSoir;
+        final dictee = _dicteeDeLaSemaine;
+        final activite = dictee == null
+            ? null
+            : proposerActivite(
+                widget.horloge(),
+                dictee.lecon.dictee!,
+                _motsVus[dictee.lecon.titre] ?? const {},
+                _memoire,
+              );
         return AujourdhuiView(
+          dictee: dictee,
+          activiteDictee: activite,
+          nbMotsARevoir: dictee == null
+              ? 0
+              : nbARevoirLecon(_memoire, dictee.lecon),
+          onDictee: () {
+            if (dictee != null) _lancerDictee(dictee, activite!);
+          },
+          onToutesDictee: () {
+            if (dictee != null) _ouvrirHub(dictee);
+          },
           diamants: _totalDiamonds,
           leconDuSoir: soir,
           etoiles: soir == null ? const [false, false, false] : _etoilesDe(soir.lecon.titre),
@@ -894,7 +1079,7 @@ class _HomeScreenState extends State<HomeScreen> {
           matiereChoisie: _matiereFiltre,
           onMatiere: (m) => setState(() => _matiereFiltre = m),
           etoilesDe: _etoilesDe,
-          maitriseDe: (r) => _memoire.maitrise(questionsDeLecon(r.lecon)),
+          maitriseDe: (r) => maitriseLecon(_memoire, r.lecon),
           nbARevoirDe: (r) => nbARevoirLecon(_memoire, r.lecon),
           badgeDe: (r) => badgePourLecon(
             r,

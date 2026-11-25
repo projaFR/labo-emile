@@ -328,8 +328,12 @@ class Memoire {
       dues(refs, max: 1 << 30).length;
 
   /// Part (0 à 1) des questions de [refs] qui sont dans une boîte >= [boiteMin].
-  double partEnBoiteAuMoins(Iterable<RefQuestion> refs, int boiteMin) {
-    final cles = {for (final r in refs) r.cle};
+  double partEnBoiteAuMoins(Iterable<RefQuestion> refs, int boiteMin) =>
+      partClesEnBoiteAuMoins([for (final r in refs) r.cle], boiteMin);
+
+  /// Même calcul à partir de clés seules (mots de dictée, par exemple).
+  double partClesEnBoiteAuMoins(Iterable<String> toutes, int boiteMin) {
+    final cles = toutes.toSet();
     if (cles.isEmpty) return 0;
     final ok = cles.where((c) => (_etats[c]?.boite ?? 0) >= boiteMin);
     return ok.length / cles.length;

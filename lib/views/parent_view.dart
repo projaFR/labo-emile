@@ -38,6 +38,9 @@ class ParentView extends StatefulWidget {
   final Future<void> Function(String ancienTitre, String nouveauTitre)?
       onRenameLesson;
   final void Function(String titre)? onReplaceLesson;
+
+  /// Corriger la liste d'une dictée déjà enregistrée.
+  final void Function(String titre)? onEditDictee;
   final VoidCallback? onNiveauChanged;
 
   const ParentView({
@@ -54,6 +57,7 @@ class ParentView extends StatefulWidget {
     this.memoire,
     this.onRenameLesson,
     this.onReplaceLesson,
+    this.onEditDictee,
     this.onNiveauChanged,
   });
 
@@ -1092,6 +1096,22 @@ class _ParentViewState extends State<ParentView> {
                       ),
                     ),
                 ],
+              ),
+              const SizedBox(height: 8),
+            ],
+            if (widget.onEditDictee != null &&
+                widget.lecons.any(
+                  (r) =>
+                      r.lecon.titre == _titreASupprimer && r.lecon.estDictee,
+                )) ...[
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: OutlinedButton.icon(
+                  onPressed: () => widget.onEditDictee!(_titreASupprimer!),
+                  icon: const Icon(Icons.spellcheck),
+                  label: const Text("Corriger la dictée"),
+                ),
               ),
               const SizedBox(height: 8),
             ],

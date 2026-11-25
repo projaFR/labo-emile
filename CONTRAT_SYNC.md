@@ -11,13 +11,60 @@ Les collections du Labo sont **complètement séparées** des collections de **R
 1. **`labo_lecons/{leconId}`** — une leçon importée ou créée par photo :
    - `matiere` (string) : matière de la leçon (ex. `"Français"`).
    - `titre` (string) : titre classique de la leçon.
-   - `json` (string) : JSON complet de `LessonModel` (`titre`, `succes` optionnel, `astuces`, `exercices`, `quiz`).
+   - `json` (string) : JSON complet de `LessonModel` (`titre`, `niveau`, `succes`, `code` optionnels, `astuces`, `exercices`, `quiz`). **Vide pour une dictée.**
+   - `jsonDictee` (string, dictées seulement, depuis 2.0.20) : JSON complet de la leçon, avec son champ `dictee`.
+   - `schema` (integer, depuis 2.0.20) : `2`. Absent = document écrit par une appli 2.0.19 ou plus ancienne.
    - `modifieLe` (string) : horodatage ISO-8601 UTC (`2026-11-17T00:30:00.000Z`).
    - `supprimee` (boolean) : `true` si la leçon a été supprimée dans l'Espace Parent (pour propager la suppression sans ressusciter la leçon sur l'autre appareil).
 
 2. **`labo_progression/emile`** — progression fusionnée d'Émile :
    - `json` (string) : JSON contenant `diamants`, `diamantsModifieLe`, `resetLe`, `derniereLeconImportee`, `revisionDiamantsJour`, `etoiles`, `cartesDiamant`, `seanceVus`, `memoireJson`.
    - `modifieLe` (string) : horodatage ISO-8601 UTC de la dernière mise à jour.
+
+---
+
+### Champs de la leçon (JSON)
+
+Tous les ajouts sont **facultatifs** : une leçon sans eux s'importe et fonctionne comme avant.
+
+| Champ | Depuis | Sens |
+|---|---|---|
+| `niveau` | 2.0.19 | Niveau scolaire (ex. `CM1`). Absent = `CE2`. |
+| `code` | 2.0.20 | Code de la fiche (ex. `Num4`, `G6`). |
+| `dictee` | 2.0.20 | Présent = dictée de la semaine (`astuces`, `exercices`, `quiz` sont alors des listes vides). |
+
+Objet `dictee` :
+
+```json
+{
+  "regle": "Au pluriel, les noms prennent souvent un s.",
+  "langue": "fr",
+  "mots": [
+    { "mot": "des contes", "categorie": "nom", "contexte": "Les contes de fées sont jolis." },
+    { "mot": "admirer", "categorie": "verbe", "contexte": "Il faut admirer la mer.",
+      "formes": ["j'admire", "tu admires", "il admire", "nous admirons", "vous admirez", "ils admirent"],
+      "phrasesFormes": ["J'admire la mer.", "Tu admires la mer.", "Il admire la mer.", "Nous admirons la mer.", "Vous admirez la mer.", "Ils admirent la mer."] }
+  ],
+  "phrases": ["Les gens admirent les ruines."],
+  "ajoutee": "2026-11-24"
+}
+```
+
+- `langue` : `fr` ou `en`. `categorie` : `nom`, `adjectif`, `verbe`, `mot outil`.
+- `mot` : tel qu'écrit sur la feuille, avec son déterminant.
+- `formes` : présent aux 6 personnes, pronom compris (verbes seulement) ; `phrasesFormes` : une phrase par forme, même ordre.
+- `phrases` : 3 à 5 phrases de la dictée bilan blanche. `ajoutee` : la dictée la plus récente est « la dictée de la semaine ».
+
+### Mémoire des mots (dans `memoireJson`, format inchangé)
+
+Clé d'un mot : empreinte de `dictee␁<langue>␁mot␁<mot normalisé>` ; d'une forme : `dictee␁<langue>␁forme␁<forme normalisée>`. **Le titre n'intervient pas** : renommer ou réimporter une dictée garde la mémoire. Les clés des leçons ordinaires (titre + type + question) ne changent pas. Les mots déjà « découverts » sont dans `seanceVus["<titre>"]` (déjà synchronisé et sauvegardé ; déplacé au renommage).
+
+### Compatibilité avec les anciennes applis (2.0.19 et avant)
+
+- Une dictée a `json` vide : l'ancienne appli **ignore le document** (pas affichée, pas modifiée, pas renvoyée, pas de plantage). Il faut mettre l'appli à jour pour la voir.
+- `code` : une ancienne appli l'ignore ; si elle renvoie la leçon (réimport, renommage), le champ disparaît du document. Une appli 2.0.20 qui l'a encore le rétablit à la synchro suivante (document sans `schema`). Même protection pour `niveau` et pour une dictée écrasée par une leçon ordinaire de même matière et titre. Un appareil neuf qui n'a jamais eu la version complète ne peut pas la deviner ; de même, un renommage fait sur une ancienne appli perd `code`.
+- La mémoire des mots et les mots découverts traversent une ancienne appli sans perte (cartes génériques fusionnées).
+- Restaurer une sauvegarde 2.0.20 dans une ancienne appli **retire le contenu des dictées** (leçon vide) : à éviter.
 
 ---
 

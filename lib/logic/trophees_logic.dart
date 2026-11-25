@@ -1,4 +1,5 @@
 import 'accueil_logic.dart';
+import 'dictee_logic.dart';
 import 'memoire.dart';
 
 /// Logique pure de la page Trophées (aucune dépendance à Flutter).
@@ -316,9 +317,9 @@ BadgeLecon badgePourLecon(
   var partRevues = 0.0;
   var maitrise = 0.0;
   if (memoire != null) {
-    final refs = questionsDeLecon(r.lecon);
-    partRevues = memoire.partEnBoiteAuMoins(refs, 2);
-    maitrise = memoire.maitrise(refs);
+    final cles = clesDeLecon(r.lecon);
+    partRevues = memoire.partClesEnBoiteAuMoins(cles, 2);
+    maitrise = memoire.partClesEnBoiteAuMoins(cles, kBoiteMaitrisee);
   }
   final niveau = calculerNiveauBadge(
     etoiles: nb,

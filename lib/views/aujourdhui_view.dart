@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../logic/accueil_logic.dart';
+import '../logic/dictee_logic.dart';
 import '../theme.dart';
 import '../widgets/microscope_icon.dart';
 
@@ -19,6 +20,13 @@ class AujourdhuiView extends StatelessWidget {
   final VoidCallback onRevision;
   final VoidCallback onRevisionLibre;
 
+  /// Dictée de la semaine et activité proposée aujourd'hui (null sans dictée).
+  final LeconRef? dictee;
+  final ActiviteDictee? activiteDictee;
+  final int nbMotsARevoir;
+  final VoidCallback? onDictee;
+  final VoidCallback? onToutesDictee;
+
   const AujourdhuiView({
     super.key,
     required this.diamants,
@@ -29,6 +37,11 @@ class AujourdhuiView extends StatelessWidget {
     required this.onContinuer,
     required this.onRevision,
     required this.onRevisionLibre,
+    this.dictee,
+    this.activiteDictee,
+    this.nbMotsARevoir = 0,
+    this.onDictee,
+    this.onToutesDictee,
   });
 
   @override
@@ -38,8 +51,18 @@ class AujourdhuiView extends StatelessWidget {
       children: [
         _bandeauNiveau(),
         const SizedBox(height: 16),
+        if (dictee != null && activiteDictee != null) ...[
+          CarteDictee(
+            titre: dictee!.lecon.titre,
+            activite: activiteDictee!,
+            nbARevoir: nbMotsARevoir,
+            onCommencer: onDictee,
+            onToutes: onToutesDictee,
+          ),
+          const SizedBox(height: 16),
+        ],
         if (leconDuSoir == null)
-          const _CarteVide()
+          dictee == null ? const _CarteVide() : const SizedBox.shrink()
         else
           CarteLeconDuSoir(
             lecon: leconDuSoir!,
@@ -298,6 +321,86 @@ class _Etape extends StatelessWidget {
               color: faite ? LaboPalette.good : LaboPalette.ink,
               decoration: faite ? TextDecoration.lineThrough : null,
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Carte « Dictée de la semaine » : une seule proposition claire pour
+/// aujourd'hui, et l'accès à toutes les activités.
+class CarteDictee extends StatelessWidget {
+  final String titre;
+  final ActiviteDictee activite;
+  final int nbARevoir;
+  final VoidCallback? onCommencer;
+  final VoidCallback? onToutes;
+
+  const CarteDictee({
+    super.key,
+    required this.titre,
+    required this.activite,
+    required this.nbARevoir,
+    required this.onCommencer,
+    required this.onToutes,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE8F5E9),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: LaboPalette.good, width: 2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '✏️ La dictée de la semaine',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+              color: Colors.green.shade900,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            titre,
+            style: const TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.w900,
+              color: LaboPalette.ink,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Aujourd\'hui : ${activite.icone} ${activite.nom}'
+            '${nbARevoir > 0 ? '  ·  $nbARevoir à revoir' : ''}',
+            style: const TextStyle(fontSize: 15, color: LaboPalette.ink),
+          ),
+          const SizedBox(height: 10),
+          ElevatedButton(
+            key: const Key('commencer_dictee'),
+            onPressed: onCommencer,
+            style: ElevatedButton.styleFrom(
+              minimumSize: const Size.fromHeight(54),
+              backgroundColor: Colors.green.shade700,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(28),
+              ),
+            ),
+            child: const Text(
+              'C\'est parti',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+          ),
+          TextButton(
+            onPressed: onToutes,
+            child: const Text('Toutes les activités'),
           ),
         ],
       ),

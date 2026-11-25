@@ -85,6 +85,7 @@ class _LeconsViewState extends State<LeconsView> {
     ).where((r) {
       if (requete.isEmpty) return true;
       return r.lecon.titre.toLowerCase().contains(requete) ||
+          (r.lecon.code?.toLowerCase().contains(requete) ?? false) ||
           r.matiere.toLowerCase().contains(requete);
     }).toList()
       ..sort((a, b) => _comparerTitres(a.lecon.titre, b.lecon.titre));
@@ -282,7 +283,11 @@ class _LigneLecon extends StatelessWidget {
                               ),
                             ),
                             Text(
-                              ref.matiere,
+                              [
+                                ref.matiere,
+                                if (ref.lecon.estDictee) 'Dictée',
+                                ?ref.lecon.code,
+                              ].join(' · '),
                               style: const TextStyle(
                                 fontSize: 12,
                                 color: LaboPalette.muted,

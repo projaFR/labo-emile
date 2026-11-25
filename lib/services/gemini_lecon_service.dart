@@ -174,6 +174,7 @@ Règles strictes :
    - "matiere" : une parmi ["Mathématiques", "Français", "Sciences", "Histoire", "Géographie", "Anglais"].
    - "titre" : titre CLASSIQUE et scolaire de la leçon (ex : "Le pluriel des noms en -ou", "Multiplier par 10, 100, 1000"). Si la feuille porte un code de leçon (ex : G6, Num 7, Calc 3, O4), mets-le au début du titre (ex : "Num 7 - Les fractions").
    - "succes" : 1 emoji suivi d'un espace puis d'un petit nom de badge RIGOLO et valorisant lié au thème de la leçon (ex : "🦉 Dompteur de Hiboux à Genoux", "🚀 Pilote des Grands Nombres").
+   - "code" : le code de la leçon écrit sur la feuille (ex : "G6", "Num4"), ou "" s'il n'y en a pas.
    - "astuces" : liste de flashcards {"question": "...", "reponse": "..."} :
        * Couvre TOUTES les notions présentes dans la leçon (et UNIQUEMENT les notions du cours, sans rien inventer hors du support).
        * Adapte le nombre de cartes à la longueur réelle du cours (aucun nombre fixe : 2 à 3 cartes si la leçon est très courte, davantage si la leçon contient beaucoup de notions).
@@ -211,10 +212,25 @@ Règles strictes :
    Les parties "astuces", "exercices" et "quiz" s'enchaînent pendant la séance :
    - INTERDIT de réutiliser les mêmes énoncés, les mêmes nombres (en maths), les mêmes phrases ou les mêmes exemples (en français, histoire, sciences…) d'une partie à l'autre.
    - Chaque partie doit travailler les mêmes notions du cours mais avec des exemples, des chiffres, des phrases ou des angles différents.
-   - Si la photo est une LISTE DE MOTS DE DICTÉE :
-       * Mets "matiere": "Français" et un titre clair (ex : "Dictée 5 - Les mots en -ou").
-       * En flashcards ("astuces"), mets au recto une devinette ou règle sur l'orthographe du mot (ex : "Comment s'écrit l'oiseau de nuit « hibou » ?") et au verso le mot + ses pièges ("hibou (avec un h muet au début, prend un -x au pluriel)").
-       * En exercices, varie entre "saisieMot" (phrase courte avec [?] et indice/définition entre parenthèses pour que le mot soit évident), "classement" (par son, nature ou difficulté), "association" (mot ↔ définition) et "vraiFaux" sur les lettres/pièges. N'écris JAMAIS de mot mal orthographié dans les options.
+4. FEUILLE DE DICTÉE (liste de mots à apprendre) : NE FABRIQUE NI exercices ni quiz. Utilise UNIQUEMENT ce format :
+   {"matiere": "Français", "titre": "...", "code": "...", "astuces": [], "exercices": [], "quiz": [],
+    "dictee": {"langue": "fr", "regle": "...", "phrases": ["...", "..."],
+      "mots": [
+        {"mot": "des contes", "categorie": "nom", "contexte": "Les contes de fées sont jolis."},
+        {"mot": "admirer", "categorie": "verbe", "contexte": "Il faut admirer le château.",
+         "formes": ["j'admire", "tu admires", "il admire", "nous admirons", "vous admirez", "ils admirent"],
+         "phrasesFormes": ["J'admire la mer.", "Tu admires la mer.", "Il admire la mer.", "Nous admirons la mer.", "Vous admirez la mer.", "Ils admirent la mer."]}
+      ]}}
+   - "matiere" : "Français", ou "Anglais" avec "langue": "en" pour une liste de mots anglais.
+   - "titre" : le titre de la feuille (avec le code au début s'il y en a un).
+   - "regle" : la règle de la semaine, en une ou deux phrases simples (celle de la feuille, sinon celle que le titre annonce).
+   - "mots" : TOUS les mots de la feuille, dans l'ordre, sans en oublier ni en ajouter. Lis chaque colonne.
+     * "mot" : recopié EXACTEMENT comme sur la feuille, AVEC son déterminant (ex : "des gens", "leurs grottes"), accents et apostrophes compris.
+     * "categorie" : "nom", "adjectif", "verbe" ou "mot outil", selon la colonne de la feuille.
+     * "contexte" : une phrase de moins de 10 mots qui contient le mot et lève toute ambiguïté (homophones comme contes/comptes).
+     * verbes seulement : "formes" = présent aux 6 personnes avec le pronom (je, tu, il, nous, vous, ils), et "phrasesFormes" = 6 phrases très courtes, dans le même ordre, chacune contenant exactement la forme (pronom suivi du verbe).
+   - "phrases" : 3 à 5 phrases simples de CE2 (12 mots au plus), qui réemploient le plus de mots de la liste, avec des verbes au présent. Ce sera la dictée bilan blanche.
+   - Orthographe irréprochable : l'enfant apprendra exactement ce que tu écris.
 ''';
 
 /// Envoie les [photos] à Gemini et renvoie la leçon validée prête à importer.
@@ -222,6 +238,7 @@ Future<LeconImportee> genererLeconDepuisPhotos({
   required String apiKey,
   required List<PhotoLecon> photos,
   String commentaireParent = '',
+  bool feuilleDictee = false,
   String? modelePrefere,
   http.Client? client,
   Duration timeout = const Duration(seconds: 120),
@@ -243,10 +260,13 @@ Future<LeconImportee> genererLeconDepuisPhotos({
   final doitFermer = client == null;
   try {
     final precision = commentaireParent.trim();
+    final demande = feuilleDictee
+        ? 'Ces photos sont la feuille de DICTÉE de la semaine : renvoie le '
+              'JSON au format dictée (champ "dictee").'
+        : 'Crée la leçon complète au format JSON à partir de ces photos.';
     final consigne = precision.isEmpty
-        ? 'Crée la leçon complète au format JSON à partir de ces photos.'
-        : 'Crée la leçon complète au format JSON à partir de ces photos.\n'
-            'Précision du parent : $precision';
+        ? demande
+        : '$demande\nPrécision du parent : $precision';
 
     final parts = <Map<String, dynamic>>[
       for (final p in photos)

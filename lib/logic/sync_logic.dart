@@ -32,6 +32,10 @@ String identifiantLeconSync(String matiere, String titre) {
   return '${court}_$hash';
 }
 
+/// Version d'écriture des documents `labo_lecons`. Un document sans ce champ a
+/// été écrit par une appli 2.0.19 ou plus ancienne.
+const int kSchemaLeconSync = 2;
+
 /// Représentation d'une leçon dans la collection Firestore `labo_lecons`.
 class LeconSyncDistante {
   final String id;
@@ -40,20 +44,32 @@ class LeconSyncDistante {
   final String modifieLe;
   final bool supprimee;
 
+  /// Vrai si le document lu a été écrit par une ancienne appli (qui ne
+  /// connaît ni `code` ni `dictee` et les efface en renvoyant une leçon).
+  final bool ancienFormat;
+
   const LeconSyncDistante({
     required this.id,
     required this.matiere,
     required this.lecon,
     required this.modifieLe,
     this.supprimee = false,
+    this.ancienFormat = false,
   });
 
   Map<String, Object?> toFirestoreFields() => {
     'matiere': matiere,
     'titre': lecon?.titre ?? '',
-    'json': lecon == null ? '' : jsonEncode(lecon!.toJson()),
+    // Une dictée voyage dans `jsonDictee` et laisse `json` vide : une
+    // ancienne appli ignore alors le document (elle ne l'affiche pas, ne
+    // l'abîme pas et ne le renvoie pas).
+    'json': lecon == null || lecon!.estDictee
+        ? ''
+        : jsonEncode(lecon!.toJson()),
+    if (lecon?.estDictee ?? false) 'jsonDictee': jsonEncode(lecon!.toJson()),
     'modifieLe': modifieLe,
     'supprimee': supprimee,
+    'schema': kSchemaLeconSync,
   };
 
   static LeconSyncDistante? tryFromFirestoreFields(
@@ -68,6 +84,7 @@ class LeconSyncDistante {
         ? fields['modifieLe'] as String
         : '';
     final supprimee = fields['supprimee'] == true;
+    final ancienFormat = fields['schema'] is! int;
     if (supprimee) {
       return LeconSyncDistante(
         id: id,
@@ -75,9 +92,13 @@ class LeconSyncDistante {
         lecon: null,
         modifieLe: modifieLe,
         supprimee: true,
+        ancienFormat: ancienFormat,
       );
     }
-    final rawJson = fields['json'];
+    final rawDictee = fields['jsonDictee'];
+    final rawJson = rawDictee is String && rawDictee.trim().isNotEmpty
+        ? rawDictee
+        : fields['json'];
     if (rawJson is! String || rawJson.trim().isEmpty) return null;
     try {
       final map = jsonDecode(rawJson) as Map<String, dynamic>;
@@ -88,6 +109,7 @@ class LeconSyncDistante {
         lecon: lecon,
         modifieLe: modifieLe,
         supprimee: false,
+        ancienFormat: ancienFormat,
       );
     } catch (_) {
       return null;
@@ -195,6 +217,41 @@ ResultatFusionLecons fusionnerLecons({
     suppressions.remove(d.id);
     final leconDist = d.lecon;
     if (leconDist == null) continue;
+
+    // Document réécrit par une ancienne appli : ne rien perdre de ce qu'elle
+    // ne connaît pas, et remettre la version complète dans Firestore.
+    if (d.ancienFormat && loc != null) {
+      final dicteeEcrasee = loc.lecon.estDictee && !leconDist.estDictee;
+      final codePerdu = loc.lecon.code != null && leconDist.code == null;
+      final niveauPerdu =
+          loc.lecon.niveau != 'CE2' && leconDist.niveau == 'CE2';
+      if (dicteeEcrasee || codePerdu || niveauPerdu) {
+        final garderLocale =
+            dicteeEcrasee ||
+            (modifLoc != null && modifLoc.compareTo(d.modifieLe) > 0);
+        final reparee = garderLocale
+            ? loc.lecon
+            : leconDist.copyWith(
+                code: codePerdu ? loc.lecon.code : null,
+                niveau: niveauPerdu ? loc.lecon.niveau : null,
+              );
+        final matiere = garderLocale ? loc.matiere : d.matiere;
+        ajouterDansFusion(matiere, reparee);
+        if (matiere != loc.matiere ||
+            jsonEncode(reparee.toJson()) != jsonEncode(loc.lecon.toJson())) {
+          modifieLocal = true;
+        }
+        aEnvoyer.add(
+          LeconSyncDistante(
+            id: d.id,
+            matiere: matiere,
+            lecon: reparee,
+            modifieLe: now,
+          ),
+        );
+        continue;
+      }
+    }
 
     if (loc != null) {
       final jsonLoc = jsonEncode(loc.lecon.toJson());

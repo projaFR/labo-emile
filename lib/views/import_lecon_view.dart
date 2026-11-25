@@ -14,6 +14,7 @@ import '../services/settings_service.dart';
 import '../theme.dart';
 import '../widgets/badge_rond.dart';
 import '../widgets/dialogue_cle_gemini.dart';
+import 'dictee_edition_view.dart';
 
 /// Import d'une leçon : création directe depuis une photo (Gemini sur Android
 /// et Windows) ou collage manuel d'un code JSON.
@@ -22,11 +23,18 @@ class ImportLeconView extends StatefulWidget {
   final String? titreForce;
   final String? niveauForce;
 
+  /// Titres déjà pris, et parmi eux ceux des dictées : on n'écrase jamais une
+  /// dictée (ni rien avec une dictée) sans confirmation.
+  final Set<String> titresExistants;
+  final Set<String> titresDictees;
+
   const ImportLeconView({
     super.key,
     required this.onLessonImported,
     this.titreForce,
     this.niveauForce,
+    this.titresExistants = const {},
+    this.titresDictees = const {},
   });
 
   @override
@@ -36,6 +44,8 @@ class ImportLeconView extends StatefulWidget {
 class _ImportLeconViewState extends State<ImportLeconView> {
   final _jsonController = TextEditingController();
   final _precisionController = TextEditingController();
+  final _codeController = TextEditingController();
+  bool _feuilleDictee = false;
 
   final List<PhotoLecon> _photos = [];
   String? _cleGemini;
@@ -172,6 +182,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
   void dispose() {
     _jsonController.dispose();
     _precisionController.dispose();
+    _codeController.dispose();
     super.dispose();
   }
 
@@ -243,6 +254,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
         apiKey: cle,
         photos: List.of(_photos),
         commentaireParent: _precisionController.text,
+        feuilleDictee: _feuilleDictee,
         modelePrefere: _modelePrefere,
         surUtilisation: (jetons) {
           appelsRecus++;
@@ -257,6 +269,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
       if (!mounted) return;
       setState(() {
         _apercu = lecon;
+        _codeController.text = lecon.lecon.code ?? '';
         _utilisationGemini = util;
       });
     } on ErreurGeminiLecon catch (e) {
@@ -282,18 +295,52 @@ class _ImportLeconViewState extends State<ImportLeconView> {
     }
   }
 
-  void _validerApercu() {
+  Future<void> _validerApercu() async {
     final apercu = _apercu;
     if (apercu == null) return;
-    final niv = widget.niveauForce ??
+    await _finaliser(
+      LeconImportee(
+        apercu.matiere,
+        apercu.lecon.estDictee
+            ? apercu.lecon
+            : apercu.lecon.copyWith(code: _codeController.text),
+      ),
+      avecNiveau: true,
+    );
+  }
+
+  /// Dernière étape commune : vérification de la liste pour une dictée,
+  /// confirmation avant d'écraser, puis enregistrement.
+  Future<void> _finaliser(
+    LeconImportee importee, {
+    bool avecNiveau = false,
+  }) async {
+    var matiere = importee.matiere;
+    var lecon = importee.lecon;
+    if (avecNiveau) {
+      final niv = widget.niveauForce ??
         (SettingsService().niveauActif == 'Tous'
             ? 'CE2'
             : SettingsService().niveauActif);
-    final leconFinale = apercu.lecon.copyWith(
-      titre: widget.titreForce,
-      niveau: niv,
-    );
-    widget.onLessonImported(apercu.matiere, leconFinale);
+      lecon = lecon.copyWith(titre: widget.titreForce, niveau: niv);
+    }
+    if (lecon.estDictee) {
+      final res = await Navigator.of(context).push<LeconImportee>(
+        MaterialPageRoute(
+          builder: (_) => DicteeEditionView(
+            initiale: LeconImportee(matiere, lecon),
+            titresExistants: widget.titresExistants,
+          ),
+        ),
+      );
+      if (res == null) return;
+      matiere = res.matiere;
+      lecon = res.lecon;
+    } else if (widget.titresDictees.contains(lecon.titre)) {
+      if (!await confirmerRemplacement(context, lecon.titre)) return;
+    }
+    if (!mounted) return;
+    widget.onLessonImported(matiere, lecon);
     Navigator.pop(context);
   }
 
@@ -335,8 +382,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
 
     try {
       final res = analyserJsonLecon(rawText);
-      widget.onLessonImported(res.matiere, res.lecon);
-      Navigator.pop(context);
+      _finaliser(res);
     } on FormatException catch (e) {
       setState(() => _errorMessage = e.message);
     } catch (_) {
@@ -485,6 +531,15 @@ class _ImportLeconViewState extends State<ImportLeconView> {
           ),
         ),
         const SizedBox(height: 10),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          value: _feuilleDictee,
+          onChanged: _enCours
+              ? null
+              : (v) => setState(() => _feuilleDictee = v),
+          title: const Text('📝 C\'est la feuille de dictée de la semaine'),
+        ),
         SizedBox(
           height: 50,
           child: ElevatedButton.icon(
@@ -571,6 +626,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
           const SizedBox(height: 12),
           _CarteApercuLecon(
             apercu: _apercu!,
+            code: _codeController,
             onValider: _validerApercu,
           ),
         ],
@@ -789,9 +845,14 @@ class _ImportLeconViewState extends State<ImportLeconView> {
 
 class _CarteApercuLecon extends StatelessWidget {
   final LeconImportee apercu;
+  final TextEditingController code;
   final VoidCallback onValider;
 
-  const _CarteApercuLecon({required this.apercu, required this.onValider});
+  const _CarteApercuLecon({
+    required this.apercu,
+    required this.code,
+    required this.onValider,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -864,24 +925,43 @@ class _CarteApercuLecon extends StatelessWidget {
           ],
           const SizedBox(height: 8),
           Text(
-            '${l.astuces.length} astuces · '
-            '${l.exercices.length} exercices · '
-            '${l.quiz.length} quiz',
+            l.dictee != null
+                ? 'Dictée : ${l.dictee!.mots.length} mots · '
+                      '${l.dictee!.phrases.length} phrases'
+                : '${l.astuces.length} astuces · '
+                      '${l.exercices.length} exercices · '
+                      '${l.quiz.length} quiz',
             style: const TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
               color: LaboPalette.ink,
             ),
           ),
+          if (l.dictee == null) ...[
+            const SizedBox(height: 8),
+            TextField(
+              controller: code,
+              decoration: const InputDecoration(
+                labelText: 'Code de la fiche (facultatif, ex : G6)',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           SizedBox(
             height: 48,
             child: ElevatedButton.icon(
               onPressed: onValider,
               icon: const Icon(Icons.check_circle),
-              label: const Text(
-                '✅ Ajouter cette leçon au Labo',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+              label: Text(
+                l.dictee != null
+                    ? 'Vérifier la liste des mots'
+                    : '✅ Ajouter cette leçon au Labo',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15,
+                ),
               ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: LaboPalette.good,

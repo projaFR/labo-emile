@@ -1,4 +1,5 @@
 import 'accueil_logic.dart';
+import 'dictee_logic.dart';
 import 'memoire.dart';
 
 class ResumeLeconParent {
@@ -58,20 +59,21 @@ List<ResumeLeconParent> calculerResumesLecons(
 }) {
   final res = <ResumeLeconParent>[];
   for (final ref in lecons) {
-    final qs = questionsDeLecon(
+    // Pour une dictée, les « questions » sont ses mots et ses formes.
+    final cles = clesDeLecon(
       ref.lecon,
-    ).where((q) => !masquees.contains(q.cle)).toList();
-    final maitrisees = qs
-        .where((q) => (memoire.etat(q.cle)?.boite ?? 0) >= kBoiteMaitrisee)
+    ).where((c) => !masquees.contains(c)).toList();
+    final maitrisees = cles
+        .where((c) => (memoire.etat(c)?.boite ?? 0) >= kBoiteMaitrisee)
         .length;
     res.add(
       ResumeLeconParent(
         matiere: ref.matiere,
         titre: ref.lecon.titre,
-        totalQuestions: qs.length,
-        suivies: memoire.nombreSuiviesParmi(qs),
+        totalQuestions: cles.length,
+        suivies: cles.where((c) => memoire.etat(c) != null).length,
         maitrisees: maitrisees,
-        aRevoir: memoire.nombreDues(qs),
+        aRevoir: cles.toSet().where(memoire.estDue).length,
       ),
     );
   }

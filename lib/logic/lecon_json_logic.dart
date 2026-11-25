@@ -77,6 +77,23 @@ LeconImportee analyserJsonLecon(String rawText) {
       ? rawNiveau.trim()
       : 'CE2';
 
+  final rawCode = decoded['code'];
+  final code = (rawCode is String && rawCode.trim().isNotEmpty)
+      ? rawCode.trim()
+      : null;
+
+  // Dictée de la semaine (ajout facultatif au format).
+  DicteeModel? dictee;
+  final rawDictee = decoded['dictee'];
+  if (rawDictee != null) {
+    dictee = DicteeModel.tryFromJson(rawDictee);
+    if (dictee == null || dictee.mots.isEmpty) {
+      throw const FormatException(
+        "❌ La dictée doit contenir une liste 'mots' avec au moins un 'mot'.",
+      );
+    }
+  }
+
   // 1. Extraction des Astuces (Flashcards)
   final astucesRaw = decoded['astuces'] ?? const [];
   if (astucesRaw is! List) {
@@ -260,7 +277,8 @@ LeconImportee analyserJsonLecon(String rawText) {
     );
   }
 
-  if (importedCards.isEmpty &&
+  if (dictee == null &&
+      importedCards.isEmpty &&
       importedExercises.isEmpty &&
       importedQuiz.isEmpty) {
     throw const FormatException(
@@ -268,12 +286,18 @@ LeconImportee analyserJsonLecon(String rawText) {
     );
   }
 
+  final sansMatiere = rawMatiere is! String || rawMatiere.trim().isEmpty;
+
   return LeconImportee(
-    matiere,
+    dictee != null && sansMatiere
+        ? (dictee.langue == 'en' ? 'Anglais' : 'Français')
+        : matiere,
     LessonModel(
       titre: titre,
       niveau: niveau,
       succes: succes,
+      code: code,
+      dictee: dictee,
       astuces: importedCards,
       exercices: importedExercises,
       quiz: importedQuiz,

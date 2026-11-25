@@ -15,8 +15,11 @@ import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import android.speech.tts.TextToSpeech
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -24,10 +27,12 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileNotFoundException
+import java.util.Locale
 
 class MainActivity : FlutterActivity() {
     companion object {
         private const val CANAL_PHOTO = "fr.thibaut.laboemile/photo"
+        private const val CANAL_VOIX = "fr.thibaut.laboemile/voix"
         private const val REQ_CAMERA = 2001
         private const val REQ_GALERIE = 2002
         private const val MAX_DIM_PX = 1800
@@ -38,6 +43,11 @@ class MainActivity : FlutterActivity() {
 
     private var resultatEnAttente: MethodChannel.Result? = null
     private var canalPhoto: MethodChannel? = null
+
+    // Voix du système (dictée), sans plugin.
+    private var synthese: TextToSpeech? = null
+    private var synthesePrete = false
+    private val attentesVoix = mutableListOf<() -> Unit>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -79,6 +89,94 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            CANAL_VOIX,
+        ).setMethodCallHandler { call, result ->
+            val langue = call.argument<String>("langue") ?: "fr"
+            when (call.method) {
+                "verifier" -> avecVoix(langue, result) { _ -> result.success("ok") }
+                "dire" -> {
+                    val texte = call.argument<String>("texte") ?: ""
+                    val lent = call.argument<Boolean>("lent") ?: false
+                    avecVoix(langue, result) { voix ->
+                        voix.setSpeechRate(if (lent) 0.6f else 0.85f)
+                        val code = voix.speak(
+                            texte,
+                            TextToSpeech.QUEUE_FLUSH,
+                            null,
+                            "labo-dictee",
+                        )
+                        result.success(
+                            if (code == TextToSpeech.SUCCESS) "ok" else "indisponible",
+                        )
+                    }
+                }
+                "arreter" -> {
+                    synthese?.stop()
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    /// Prépare la voix (au premier appel), vérifie la langue puis exécute
+    /// [action]. Répond « pas_de_voix » ou « indisponible » sinon : on ne lit
+    /// jamais un texte avec la voix d'une autre langue.
+    private fun avecVoix(
+        langue: String,
+        result: MethodChannel.Result,
+        action: (TextToSpeech) -> Unit,
+    ) {
+        val suite = {
+            val voix = synthese
+            if (!synthesePrete || voix == null) {
+                result.success("indisponible")
+            } else {
+                try {
+                    val locale = if (langue == "en") Locale.UK else Locale.FRANCE
+                    if (voix.setLanguage(locale) < TextToSpeech.LANG_AVAILABLE) {
+                        result.success("pas_de_voix")
+                    } else {
+                        action(voix)
+                    }
+                } catch (_: Exception) {
+                    result.success("indisponible")
+                }
+            }
+        }
+        if (synthesePrete) {
+            suite()
+            return
+        }
+        attentesVoix.add(suite)
+        if (synthese != null) return // préparation déjà en cours
+        synthese = TextToSpeech(applicationContext) { statut ->
+            // Différé : Android peut appeler ceci avant la fin du constructeur.
+            Handler(Looper.getMainLooper()).post {
+                synthesePrete = statut == TextToSpeech.SUCCESS
+                val file = attentesVoix.toList()
+                attentesVoix.clear()
+                file.forEach { it() }
+                if (!synthesePrete) {
+                    synthese?.shutdown()
+                    synthese = null // on réessaiera au prochain appel
+                }
+            }
+        }
+    }
+
+    override fun onStop() {
+        synthese?.stop()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        synthese?.shutdown()
+        synthese = null
+        synthesePrete = false
+        super.onDestroy()
     }
 
     private fun ouvrirUrlNavigateur(url: String?, result: MethodChannel.Result) {

@@ -1,3 +1,4 @@
+import 'dictee_logic.dart';
 import 'memoire.dart';
 import '../models/lesson_model.dart';
 
@@ -21,12 +22,17 @@ List<LeconRef> aplatir(Map<String, List<LessonModel>> base) => [
 /// 1. la leçon importée en dernier, si on la connaît et qu'elle existe encore ;
 /// 2. sinon la dernière leçon importée de la liste (hors leçons de base) ;
 /// 3. sinon la première leçon de base ;
-/// null s'il n'y a aucune leçon.
+/// null s'il n'y a aucune leçon. Les dictées ont leur propre carte et ne sont
+/// jamais « leçon du soir ».
 LeconRef? choisirLeconDuSoir(
-  List<LeconRef> toutes,
+  List<LeconRef> lecons,
   Set<String> titresBase, {
   String? derniereImportee,
 }) {
+  final toutes = [
+    for (final r in lecons)
+      if (!r.lecon.estDictee) r,
+  ];
   if (toutes.isEmpty) return null;
   if (derniereImportee != null) {
     for (final r in toutes) {
@@ -61,7 +67,11 @@ List<LeconRef> filtrerParMatiere(List<LeconRef> toutes, String? matiere) =>
 
 /// Nombre de questions de la leçon à revoir aujourd'hui.
 int nbARevoirLecon(Memoire memoire, LessonModel lecon) =>
-    memoire.nombreDues(questionsDeLecon(lecon));
+    clesDeLecon(lecon).where(memoire.estDue).length;
+
+/// Part (0 à 1) des questions (ou des mots) de la leçon bien maîtrisés.
+double maitriseLecon(Memoire memoire, LessonModel lecon) =>
+    memoire.partClesEnBoiteAuMoins(clesDeLecon(lecon), kBoiteMaitrisee);
 
 // ── Niveaux RPG (100 niveaux, un titre tous les 10) ─────────────────────────
 
