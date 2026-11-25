@@ -336,6 +336,10 @@ Future<void> main() async {
   final cheminsAppeles = <String>[];
   final clientRepli404 = MockClient((req) async {
     cheminsAppeles.add('${req.method} ${req.url.path}');
+    if (req.method == 'POST' &&
+        req.url.path.contains(kModeleGeminiRapide)) {
+      return http.Response('{}', 404);
+    }
     if (req.method == 'POST' && req.url.path.contains(kModeleGeminiLecon)) {
       final body = jsonDecode(req.body) as Map<String, dynamic>;
       final genCfg = body['generationConfig'] as Map<String, dynamic>;
@@ -385,9 +389,10 @@ Future<void> main() async {
     client: clientRepli404,
   );
   assert(r404.lecon.titre == 'Le pluriel des noms en -ou');
-  assert(cheminsAppeles.length == 3);
-  assert(cheminsAppeles[1] == 'GET /v1beta/models');
-  assert(cheminsAppeles[2].contains('gemini-3.1-flash-lite'));
+  assert(cheminsAppeles.length == 4);
+  assert(cheminsAppeles[1].contains(kModeleGeminiRapide));
+  assert(cheminsAppeles[2] == 'GET /v1beta/models');
+  assert(cheminsAppeles[3].contains('gemini-3.1-flash-lite'));
 
   // Le cache garde maintenant gemini-3.1-flash-lite : plus aucun 404 au tour suivant.
   await genererLeconDepuisPhotos(
@@ -396,8 +401,8 @@ Future<void> main() async {
     client: clientRepli404,
   );
   assert(
-    cheminsAppeles.length == 4 &&
-        cheminsAppeles[3].contains('gemini-3.1-flash-lite'),
+    cheminsAppeles.length == 5 &&
+        cheminsAppeles[4].contains('gemini-3.1-flash-lite'),
   );
   reinitialiserModeleGeminiCache();
 
@@ -409,6 +414,10 @@ Future<void> main() async {
         if (simulerTimeout) {
           await Future<void>.delayed(const Duration(milliseconds: 200));
         }
+        return http.Response('{}', 429);
+      }
+      if (req.method == 'POST' &&
+          req.url.path.contains(kModeleGeminiRapide)) {
         return http.Response('{}', 429);
       }
       if (req.method == 'GET' && req.url.path == '/v1beta/models') {
@@ -448,7 +457,7 @@ Future<void> main() async {
       apiKey: 'AIzaCleTest',
       photos: [photo],
       client: clientRepliPerf,
-      timeout: const Duration(milliseconds: 50),
+      delaiParEssai: const Duration(milliseconds: 50),
     );
     assert(rRepli.lecon.titre == 'Le pluriel des noms en -ou');
   }

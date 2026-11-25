@@ -55,6 +55,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
   UtilisationGeminiJour? _utilisationGemini;
   bool _enCours = false;
   String? _erreurPhoto;
+  ErreurGeminiLecon? _erreurGemini;
   String? _errorMessage;
   LeconImportee? _apercu;
 
@@ -144,7 +145,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          m,
+                          libelleModeleGemini(m),
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: _modelePrefere == m
@@ -283,6 +284,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
       if (!mounted) return;
       setState(() {
         _erreurPhoto = e.message;
+        _erreurGemini = e;
         _utilisationGemini = util;
       });
     } catch (_) {
@@ -571,7 +573,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
             children: [
               Expanded(
                 child: Text(
-                  'Modèle : ${_modelePrefere ?? '⚡ Automatique'}',
+                  'Modèle : ${_modelePrefere == null ? '⚡ Automatique' : libelleModeleGemini(_modelePrefere!)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -597,18 +599,21 @@ class _ImportLeconViewState extends State<ImportLeconView> {
         ],
         if (_enCours) ...[
           const SizedBox(height: 12),
-          const Row(
+          Row(
             children: [
-              SizedBox(
+              const SizedBox(
                 width: 22,
                 height: 22,
                 child: CircularProgressIndicator(strokeWidth: 2.5),
               ),
-              SizedBox(width: 12),
+              const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  'Gemini lit la photo et prépare la leçon (15 à 20 s)…',
-                  style: TextStyle(fontSize: 13, color: LaboPalette.muted),
+                  'Gemini lit la photo et prépare la '
+                  '${_feuilleDictee ? 'dictée' : 'leçon'}. Souvent moins '
+                  'd’une minute, parfois jusqu’à 3 minutes : garde cet écran '
+                  'ouvert…',
+                  style: const TextStyle(fontSize: 13, color: LaboPalette.muted),
                 ),
               ),
             ],
@@ -624,6 +629,14 @@ class _ImportLeconViewState extends State<ImportLeconView> {
               fontSize: 13,
             ),
           ),
+          if (_erreurGemini?.message == _erreurPhoto &&
+              _erreurGemini?.details != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Essais :\n${_erreurGemini!.details}',
+              style: const TextStyle(color: LaboPalette.muted, fontSize: 11),
+            ),
+          ],
         ],
         if (_apercu != null) ...[
           const SizedBox(height: 12),

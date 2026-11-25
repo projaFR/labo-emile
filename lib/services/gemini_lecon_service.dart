@@ -7,19 +7,47 @@ import 'package:http/http.dart' as http;
 import '../logic/lecon_json_logic.dart';
 
 /// Alias officiel toujours pointé vers le dernier modèle Gemini Flash stable
-/// (meilleur en rédaction française que Flash-Lite, avec découverte auto en repli).
+/// (meilleur en rédaction française que Flash-Lite).
 const String kModeleGeminiLecon = 'gemini-flash-latest';
 
-String _modeleGeminiActif = kModeleGeminiLecon;
+/// Alias stable Flash-Lite : plus rapide, essayé en premier pour une dictée.
+const String kModeleGeminiRapide = 'gemini-flash-lite-latest';
+
+/// Délai maximal d'un essai (une dictée complète est un gros JSON).
+const Duration kDelaiEssaiGemini = Duration(seconds: 90);
+
+/// Attente totale maximale, tous essais compris.
+const Duration kDelaiTotalGemini = Duration(seconds: 180);
+
+/// Nombre maximal d'essais par demande, pour ménager le quota gratuit.
+const int kMaxEssaisGemini = 4;
+
+/// Nom de modèle Flash stable (ni préversion, ni expérience, ni nom de code).
+final RegExp _regModeleStable = RegExp(
+  r'^gemini-(?:(\d+(?:\.\d+)?)-)?flash(-lite)?(-latest|-\d{3})?$',
+);
+
+/// Dernier modèle stable qui a répondu après l'échec d'un autre.
+String? _modeleGeminiActif;
 
 /// Réinitialise le cache du modèle actif (utile pour les tests).
 void reinitialiserModeleGeminiCache() {
-  _modeleGeminiActif = kModeleGeminiLecon;
+  _modeleGeminiActif = null;
 }
 
-class _ModeleGeminiIndisponibleException implements Exception {
-  final ErreurGeminiLecon erreurDirecte;
-  const _ModeleGeminiIndisponibleException(this.erreurDirecte);
+/// Échec d'un essai avec un modèle. La [priorite] la plus haute désigne la
+/// cause la plus utile à montrer ; [arret] interdit d'essayer un autre modèle.
+class _EchecEssai implements Exception {
+  final String code;
+  final String message;
+  final int priorite;
+  final bool arret;
+  const _EchecEssai(
+    this.code,
+    this.message,
+    this.priorite, {
+    this.arret = false,
+  });
 }
 
 const List<String> _motsExclusModeleGemini = [
@@ -71,12 +99,11 @@ List<String> classerModelesGeminiDisponibles(
 
     var score = 0;
     if (id.startsWith('gemini-')) score += 20;
-    if (id.contains('hydrogen')) score += 1350;
-    if (id.contains('neon')) score += 1100;
     if (id.contains('flash')) score += 1000;
     if (id.contains('flash') && !id.contains('lite')) score += 350;
-    if (id == 'gemini-flash-latest') score += 250;
-    if (id == 'gemini-flash-lite-latest') score += 150;
+    if (_regModeleStable.hasMatch(id)) score += 2000;
+    if (id == kModeleGeminiLecon) score += 10000;
+    if (id == kModeleGeminiRapide) score += 9000;
     if (!id.contains('preview') && !id.contains('exp')) score += 200;
     final m = regVersion.firstMatch(id);
     if (m != null) {
@@ -93,14 +120,46 @@ List<String> classerModelesGeminiDisponibles(
   return [for (final c in candidats) c.id];
 }
 
-/// Filtre court et lisible pour le menu « Choisir » (modèles stables uniquement,
-/// max 6 choix).
+/// Menu « Choisir » : 6 modèles Flash stables au plus (jamais de préversion ni
+/// de nom de code), avec l'alias Flash puis un Flash-Lite en tête.
 List<String> filtrerModelesPourMenu(List<String> modeles) {
-  final stables = modeles
-      .where((m) => !m.contains('preview') && !m.contains('exp'))
-      .toList();
-  final source = stables.isNotEmpty ? stables : modeles;
-  return source.take(6).toList();
+  double version(String id) => double.tryParse(
+    _regModeleStable.firstMatch(id)?.group(1) ?? '',
+  ) ?? 0;
+  bool estLite(String id) => id.contains('-lite');
+
+  final stables = modeles.where(_regModeleStable.hasMatch).toList()
+    // Versions récentes d'abord ; à version égale, Flash avant Flash-Lite.
+    ..sort((a, b) {
+      final v = version(b).compareTo(version(a));
+      if (v != 0) return v;
+      if (estLite(a) != estLite(b)) return estLite(a) ? 1 : -1;
+      return a.compareTo(b);
+    });
+  // « -001 » double le nom court quand celui-ci est proposé.
+  stables.removeWhere((m) {
+    final court = m.replaceFirst(RegExp(r'-\d{3}$'), '');
+    return court != m && stables.contains(court);
+  });
+  final lites = stables.where(estLite);
+  final lite = stables.contains(kModeleGeminiRapide)
+      ? kModeleGeminiRapide
+      : (lites.isEmpty ? null : lites.first);
+  return <String>{
+    if (stables.contains(kModeleGeminiLecon)) kModeleGeminiLecon,
+    ?lite,
+    ...stables,
+  }.take(6).toList();
+}
+
+/// Libellé lisible d'un modèle (« Flash-Lite » bien visible).
+String libelleModeleGemini(String id) {
+  final m = _regModeleStable.firstMatch(id);
+  if (m == null) return id;
+  final nom = m.group(2) == null ? 'Flash' : 'Flash-Lite (rapide)';
+  if (m.group(3) == '-latest') return '$nom · dernière version';
+  final version = m.group(1);
+  return version == null ? id : '$nom · version $version';
 }
 
 /// Interroge `/v1beta/models` pour découvrir les modèles compatibles disponibles.
@@ -126,7 +185,8 @@ Future<List<String>> listerModelesGeminiCompatibles({
     );
   }
 
-  _verifierStatutHttpGemini(res.statusCode);
+  final echec = _echecHttp(res.statusCode, res.body);
+  if (echec != null) throw ErreurGeminiLecon(echec.message);
 
   try {
     final json = jsonDecode(res.body);
@@ -156,7 +216,10 @@ class PhotoLecon {
 class ErreurGeminiLecon implements Exception {
   final String message;
 
-  const ErreurGeminiLecon(this.message);
+  /// Une ligne « modèle : code » par essai (jamais la clé ni la réponse brute).
+  final String? details;
+
+  const ErreurGeminiLecon(this.message, {this.details});
 
   @override
   String toString() => message;
@@ -241,7 +304,8 @@ Future<LeconImportee> genererLeconDepuisPhotos({
   bool feuilleDictee = false,
   String? modelePrefere,
   http.Client? client,
-  Duration timeout = const Duration(seconds: 120),
+  Duration timeout = kDelaiTotalGemini,
+  Duration delaiParEssai = kDelaiEssaiGemini,
   void Function(int jetons)? surUtilisation,
 }) async {
   final cle = apiKey.trim();
@@ -283,12 +347,19 @@ Future<LeconImportee> genererLeconDepuisPhotos({
       {'role': 'user', 'parts': parts},
     ];
 
-    final texte = await _appelerAvecRepliModele(
+    final pref = modelePrefere?.trim() ?? '';
+    final choisi = pref.isEmpty ? null : pref;
+    // Le chrono est commun à la création et à son éventuelle correction.
+    final chrono = Stopwatch()..start();
+    final (texte, modele) = await _appelerAvecRepliModele(
       client: c,
       apiKey: cle,
       contents: contents,
-      modelePrefere: modelePrefere,
-      timeout: timeout,
+      modeleChoisi: choisi,
+      feuilleDictee: feuilleDictee,
+      chrono: chrono,
+      delaiTotal: timeout,
+      delaiParEssai: delaiParEssai,
       surUtilisation: surUtilisation,
     );
 
@@ -315,12 +386,17 @@ Future<LeconImportee> genererLeconDepuisPhotos({
           ],
         },
       ];
-      final texteCorrige = await _appelerAvecRepliModele(
+      final (texteCorrige, modeleCorrige) = await _appelerAvecRepliModele(
         client: c,
         apiKey: cle,
         contents: correctionContents,
-        modelePrefere: modelePrefere,
-        timeout: timeout,
+        modeleChoisi: choisi,
+        // La correction repart du modèle qui vient de répondre.
+        premier: modele,
+        feuilleDictee: feuilleDictee,
+        chrono: chrono,
+        delaiTotal: timeout,
+        delaiParEssai: delaiParEssai,
         surUtilisation: surUtilisation,
       );
       try {
@@ -328,6 +404,7 @@ Future<LeconImportee> genererLeconDepuisPhotos({
       } on FormatException catch (e2) {
         throw ErreurGeminiLecon(
           'Gemini a répondu un format invalide : ${e2.message}',
+          details: '$modeleCorrige : format invalide',
         );
       }
     }
@@ -336,108 +413,164 @@ Future<LeconImportee> genererLeconDepuisPhotos({
   }
 }
 
-void _verifierStatutHttpGemini(
-  int statusCode, {
-  bool autoriserRepli = false,
-  String body = '',
-}) {
-  if (statusCode == 401 || statusCode == 403) {
-    throw const ErreurGeminiLecon(
+/// Traduit un statut HTTP en échec lisible, ou `null` si tout va bien.
+/// Un 403 après un premier essai ne condamne que le modèle, pas la clé.
+_EchecEssai? _echecHttp(int statut, String body, {bool premier = true}) {
+  if (statut >= 200 && statut < 300) return null;
+  final bas = statut == 400 ? body.toLowerCase() : '';
+  final cleInvalide = bas.contains('api_key_invalid') ||
+      bas.contains('api key not valid') ||
+      bas.contains('api key expired');
+  if (statut == 401 || (statut == 403 && premier) || cleInvalide) {
+    return _EchecEssai(
+      '$statut',
       'Clé Gemini refusée. Vérifie ta clé dans l’Espace Parent.',
+      100,
+      arret: true,
     );
   }
-  if (statusCode == 400) {
-    final bas = body.toLowerCase();
-    final estCleInvalide = bas.contains('api_key_invalid') ||
-        bas.contains('api key not valid') ||
-        bas.contains('api key expired');
-    if (estCleInvalide) {
-      throw const ErreurGeminiLecon(
-        'Clé Gemini refusée. Vérifie ta clé dans l’Espace Parent.',
-      );
-    }
-    const err = ErreurGeminiLecon(
-      'Ce modèle Gemini a refusé la requête (erreur 400).',
-    );
-    if (autoriserRepli) throw const _ModeleGeminiIndisponibleException(err);
-    throw err;
-  }
-  if (statusCode == 404) {
-    const err = ErreurGeminiLecon(
+  return switch (statut) {
+    403 => const _EchecEssai(
+      '403',
+      'Ce modèle Gemini n’est pas autorisé pour cette clé (erreur 403).',
+      20,
+    ),
+    404 => const _EchecEssai(
+      '404',
       'Aucun modèle Gemini compatible trouvé pour cette clé (erreur 404).',
-    );
-    if (autoriserRepli) throw const _ModeleGeminiIndisponibleException(err);
-    throw err;
-  }
-  if (statusCode == 429) {
-    const err = ErreurGeminiLecon(
-      'Limite gratuite Gemini atteinte pour l’instant. Réessaie dans une minute.',
-    );
-    if (autoriserRepli) throw const _ModeleGeminiIndisponibleException(err);
-    throw err;
-  }
-  if (statusCode < 200 || statusCode >= 300) {
-    final err = ErreurGeminiLecon(
-      'Gemini a renvoyé une erreur (code $statusCode). Réessaie.',
-    );
-    if (autoriserRepli && statusCode >= 500) {
-      throw _ModeleGeminiIndisponibleException(err);
-    }
-    throw err;
-  }
+      10,
+    ),
+    429 => const _EchecEssai(
+      '429',
+      'Limite gratuite Gemini atteinte pour l’instant. Réessaie dans une '
+          'minute.',
+      80,
+    ),
+    400 => const _EchecEssai(
+      '400',
+      'Gemini a refusé la demande (erreur 400). Réessaie avec une autre photo.',
+      50,
+    ),
+    _ => _EchecEssai(
+      '$statut',
+      'Gemini a renvoyé une erreur (code $statut). Réessaie.',
+      60,
+      arret: statut < 500,
+    ),
+  };
 }
 
-Future<String> _appelerAvecRepliModele({
+const String _messageDelaiGemini =
+    'Gemini a mis trop de temps à répondre. Réessaie dans un instant.';
+
+/// Essaie les modèles dans l'ordre (choix manuel, puis alias stables, puis
+/// modèles stables découverts) et renvoie la réponse et le modèle qui l'a
+/// donnée.
+Future<(String, String)> _appelerAvecRepliModele({
   required http.Client client,
   required String apiKey,
   required List<Map<String, dynamic>> contents,
-  String? modelePrefere,
-  required Duration timeout,
+  required String? modeleChoisi,
+  String? premier,
+  required bool feuilleDictee,
+  required Stopwatch chrono,
+  required Duration delaiTotal,
+  required Duration delaiParEssai,
   void Function(int jetons)? surUtilisation,
 }) async {
-  final timeoutParEssai =
-      timeout.inSeconds > 25 ? const Duration(seconds: 25) : timeout;
-  final pref = modelePrefere?.trim();
-  final initial =
-      (pref != null && pref.isNotEmpty) ? pref : _modeleGeminiActif;
-  try {
-    return await _appelerGemini(
-      client: client,
-      modele: initial,
-      apiKey: apiKey,
-      contents: contents,
-      timeout: timeoutParEssai,
-      autoriserRepli: true,
-      surUtilisation: surUtilisation,
-    );
-  } on _ModeleGeminiIndisponibleException catch (premierEchec) {
-    final candidats = await listerModelesGeminiCompatibles(
-      client: client,
-      apiKey: apiKey,
-      timeout: timeoutParEssai,
-      exclus: {initial},
-    );
-    var derniereErreur = premierEchec.erreurDirecte;
-    for (final candidat in candidats.take(6)) {
-      try {
-        final reponse = await _appelerGemini(
-          client: client,
-          modele: candidat,
-          apiKey: apiKey,
-          contents: contents,
-          timeout: timeoutParEssai,
-          autoriserRepli: true,
-          surUtilisation: surUtilisation,
-        );
-        _modeleGeminiActif = candidat;
-        return reponse;
-      } on _ModeleGeminiIndisponibleException catch (e) {
-        derniereErreur = e.erreurDirecte;
-        continue;
-      }
+  // Dictée : la réussite d'abord (modèle rapide, liste vérifiée par le parent).
+  // Leçon : la qualité de rédaction d'abord.
+  final alias = feuilleDictee
+      ? const [kModeleGeminiRapide, kModeleGeminiLecon]
+      : const [kModeleGeminiLecon, kModeleGeminiRapide];
+  final file = <String>{
+    ?premier,
+    ?modeleChoisi,
+    ?_modeleGeminiActif,
+    ...alias,
+  }.toList();
+  final essais = <(String, _EchecEssai)>[];
+  var listeDemandee = false;
+  var suivant = 0;
+
+  while (essais.length < kMaxEssaisGemini) {
+    final reste = delaiTotal - chrono.elapsed;
+    // Pas de nouvel essai sans un temps raisonnable : il coûterait du quota.
+    if (reste <= Duration.zero ||
+        (essais.isNotEmpty && reste < delaiParEssai ~/ 3)) {
+      break;
     }
-    throw derniereErreur;
+    if (suivant >= file.length) {
+      if (listeDemandee) break;
+      listeDemandee = true;
+      try {
+        final decouverts = await listerModelesGeminiCompatibles(
+          client: client,
+          apiKey: apiKey,
+          timeout: _plusCourt(reste, const Duration(seconds: 15)),
+        );
+        file.addAll(
+          decouverts.where(
+            (m) => _regModeleStable.hasMatch(m) && !file.contains(m),
+          ),
+        );
+      } on ErreurGeminiLecon {
+        // La liste ne sert qu'au secours : son échec ne masque rien.
+      }
+      continue;
+    }
+    final modele = file[suivant++];
+    try {
+      final texte = await _appelerGemini(
+        client: client,
+        modele: modele,
+        apiKey: apiKey,
+        contents: contents,
+        timeout: _plusCourt(reste, delaiParEssai),
+        premier: essais.isEmpty,
+        surUtilisation: surUtilisation,
+      );
+      if (essais.isNotEmpty && _regModeleStable.hasMatch(modele)) {
+        _modeleGeminiActif = modele;
+      }
+      return (texte, modele);
+    } on _EchecEssai catch (e) {
+      essais.add((modele, e));
+      if (modele == _modeleGeminiActif) _modeleGeminiActif = null;
+      if (e.arret) break;
+    }
   }
+  throw _erreurFinale(essais, modeleChoisi);
+}
+
+Duration _plusCourt(Duration a, Duration b) => a < b ? a : b;
+
+/// Message final : la cause la plus utile (celle du modèle choisi à la main
+/// s'il y en a un), puis la liste des essais.
+ErreurGeminiLecon _erreurFinale(
+  List<(String, _EchecEssai)> essais,
+  String? modeleChoisi,
+) {
+  if (essais.isEmpty) return const ErreurGeminiLecon(_messageDelaiGemini);
+  final details = [
+    for (final (modele, echec) in essais) '$modele : ${echec.code}',
+  ].join('\n');
+  var cause = essais.first.$2;
+  for (final (_, echec) in essais) {
+    if (echec.priorite > cause.priorite) cause = echec;
+  }
+  var message = cause.message;
+  for (final (modele, echec) in essais) {
+    if (modele != modeleChoisi) continue;
+    final raison = echec.code == '404'
+        ? 'Il n’est plus disponible pour cette clé (erreur 404).'
+        : echec.message;
+    message =
+        'Le modèle choisi « $modele » n’a pas marché. $raison\n'
+        'Tu peux repasser sur « Automatique » avec le bouton « Choisir ».';
+    break;
+  }
+  return ErreurGeminiLecon(message, details: details);
 }
 
 Future<String> _appelerGemini({
@@ -446,7 +579,7 @@ Future<String> _appelerGemini({
   required String apiKey,
   required List<Map<String, dynamic>> contents,
   required Duration timeout,
-  bool autoriserRepli = false,
+  required bool premier,
   void Function(int jetons)? surUtilisation,
 }) async {
   final uri = Uri.https(
@@ -479,22 +612,18 @@ Future<String> _appelerGemini({
         )
         .timeout(timeout);
   } on TimeoutException {
-    const err = ErreurGeminiLecon(
-      'Gemini a mis trop de temps à répondre. Réessaie dans un instant.',
-    );
-    if (autoriserRepli) throw const _ModeleGeminiIndisponibleException(err);
-    throw err;
+    throw const _EchecEssai('délai dépassé', _messageDelaiGemini, 70);
   } catch (_) {
-    throw const ErreurGeminiLecon(
+    throw const _EchecEssai(
+      'pas de connexion',
       'Impossible de joindre Gemini. Vérifie la connexion internet.',
+      90,
+      arret: true,
     );
   }
 
-  _verifierStatutHttpGemini(
-    res.statusCode,
-    autoriserRepli: autoriserRepli,
-    body: res.body,
-  );
+  final echec = _echecHttp(res.statusCode, res.body, premier: premier);
+  if (echec != null) throw echec;
 
   try {
     final json = jsonDecode(res.body) as Map<String, dynamic>;
@@ -503,16 +632,22 @@ Future<String> _appelerGemini({
     surUtilisation?.call(jetons);
     final candidates = json['candidates'] as List?;
     if (candidates == null || candidates.isEmpty) {
-      throw const ErreurGeminiLecon(
+      throw const _EchecEssai(
+        'réponse vide',
         'Gemini n’a retourné aucune leçon. Essaie avec une photo plus nette.',
+        65,
+        arret: true,
       );
     }
     final first = candidates.first as Map<String, dynamic>;
     final content = first['content'] as Map<String, dynamic>?;
     final parts = content?['parts'] as List?;
     if (parts == null || parts.isEmpty) {
-      throw const ErreurGeminiLecon(
+      throw const _EchecEssai(
+        'réponse vide',
         'Réponse Gemini vide. Essaie avec une photo plus nette.',
+        65,
+        arret: true,
       );
     }
     final buffer = StringBuffer();
@@ -523,16 +658,22 @@ Future<String> _appelerGemini({
     }
     final texte = buffer.toString().trim();
     if (texte.isEmpty) {
-      throw const ErreurGeminiLecon(
+      throw const _EchecEssai(
+        'réponse vide',
         'Réponse Gemini vide. Essaie avec une photo plus nette.',
+        65,
+        arret: true,
       );
     }
     return texte;
-  } on ErreurGeminiLecon {
+  } on _EchecEssai {
     rethrow;
   } catch (_) {
-    throw const ErreurGeminiLecon(
+    throw const _EchecEssai(
+      'réponse illisible',
       'Réponse de Gemini illisible. Réessaie.',
+      65,
+      arret: true,
     );
   }
 }
