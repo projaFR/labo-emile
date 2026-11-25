@@ -6,6 +6,9 @@ import 'package:http/http.dart' as http;
 
 import '../logic/lecon_json_logic.dart';
 
+/// Modèle général recommandé par Google (photos et documents), essayé d'abord.
+const String kModeleGeminiPrincipal = 'gemini-4-hydrogen';
+
 /// Alias officiel toujours pointé vers le dernier modèle Gemini Flash stable
 /// (meilleur en rédaction française que Flash-Lite).
 const String kModeleGeminiLecon = 'gemini-flash-latest';
@@ -13,20 +16,102 @@ const String kModeleGeminiLecon = 'gemini-flash-latest';
 /// Alias stable Flash-Lite : plus rapide mais moins bien rédigé, en secours.
 const String kModeleGeminiRapide = 'gemini-flash-lite-latest';
 
-/// Délai maximal d'un essai (une dictée complète est un gros JSON).
-const Duration kDelaiEssaiGemini = Duration(seconds: 90);
+/// Autre Flash-Lite, si l'alias est à court de quota.
+const String _modeleGeminiRapideBis = 'gemini-3.5-flash-lite';
+
+/// Délai maximal d'un essai (un modèle qui réfléchit est lent).
+const Duration kDelaiEssaiGemini = Duration(minutes: 5);
 
 /// Attente totale maximale, tous essais compris.
-const Duration kDelaiTotalGemini = Duration(seconds: 180);
+const Duration kDelaiTotalGemini = Duration(minutes: 8);
+
+/// Un modèle qui n'a pas envoyé un seul octet après ce temps est abandonné
+/// s'il reste un autre modèle à essayer.
+const Duration kSilenceMaxGemini = Duration(minutes: 2);
+
+/// Attente maximale du bouton « Tester ».
+const Duration kDelaiTestGemini = Duration(minutes: 2);
 
 /// Nombre maximal d'essais par demande, pour ménager le quota gratuit.
 const int kMaxEssaisGemini = 4;
 
 /// Nom de modèle Flash stable (ni préversion, ni expérience, ni nom de code) :
-/// les seuls essayés d'office en mode « Automatique ».
+/// avec [kModeleGeminiPrincipal], les seuls essayés d'office en « Automatique ».
 final RegExp _regModeleStable = RegExp(
   r'^gemini-(?:(\d+(?:\.\d+)?)-)?flash(-lite)?(-latest|-\d{3})?$',
 );
+
+/// Modèles qui réfléchissent beaucoup par défaut et acceptent le niveau
+/// « low » : Hydrogen et les Flash 3.x (alias compris), jamais Flash-Lite.
+final RegExp _regReflexionReglable = RegExp(
+  r'^gemini-(?:4-hydrogen|flash-latest|3(?:\.\d+)?-flash(?!-lite)(?:-.+)?)$',
+);
+
+/// Réglage de réflexion à envoyer à [modele], ou `null` s'il n'en faut pas.
+/// Les résumés de réflexion montrent que le modèle travaille (ils sont écartés
+/// de la réponse).
+Map<String, dynamic>? reflexionGemini(String modele) =>
+    _regReflexionReglable.hasMatch(modele)
+    ? const {'thinkingLevel': 'low', 'includeThoughts': true}
+    : null;
+
+bool _estLite(String modele) => modele.contains('-lite');
+
+/// « 12 s » ou « 2 min 05 s ».
+String dureeLisible(Duration d) {
+  final s = d.inSeconds;
+  if (s < 60) return '$s s';
+  return '${s ~/ 60} min ${(s % 60).toString().padLeft(2, '0')} s';
+}
+
+/// Suivi et commandes d'une demande en cours : le parent peut l'annuler ou
+/// passer au modèle suivant. Un objet par demande.
+class ControleGemini {
+  /// Appelé quand [modele], [recoit] ou [peutPasser] change.
+  void Function()? surChangement;
+
+  /// Modèle en cours d'essai.
+  String? modele;
+
+  /// Le modèle en cours a commencé à répondre.
+  bool recoit = false;
+
+  /// Un autre modèle est prêt à prendre la suite.
+  bool peutPasser = false;
+
+  final Completer<void> _annulation = Completer<void>();
+  void Function()? _passer;
+
+  bool get annule => _annulation.isCompleted;
+
+  void annuler() {
+    if (!annule) _annulation.complete();
+  }
+
+  void passerAuSuivant() {
+    if (!peutPasser) return;
+    peutPasser = false;
+    _passer?.call();
+    surChangement?.call();
+  }
+
+  void _verifier() {
+    if (annule) throw const GenerationAnnulee();
+  }
+
+  void _essai(String nom, bool suite) {
+    modele = nom;
+    recoit = false;
+    peutPasser = suite;
+    surChangement?.call();
+  }
+
+  void _donnees() {
+    if (recoit) return;
+    recoit = true;
+    surChangement?.call();
+  }
+}
 
 /// Échec d'un essai avec un modèle. La [priorite] la plus haute désigne la
 /// cause la plus utile à montrer ; [arret] interdit d'essayer un autre modèle.
@@ -114,33 +199,40 @@ List<ModeleGemini> modelesGeminiDepuisListe(List<dynamic> modelsJson) {
   return trouves.values.toList();
 }
 
-/// Ordre du mode « Automatique » : la qualité de rédaction d'abord (alias Flash
-/// stable, puis autres Flash stables du plus récent au plus ancien),
+/// Ordre du mode « Automatique » : la qualité d'abord ([kModeleGeminiPrincipal],
+/// puis les Flash stables, alias en tête, du plus récent au plus ancien),
 /// Flash-Lite seulement en secours. Un modèle testé « quota ou payant » passe
-/// après tous les autres. Préversions, noms de code et modèles Pro ne sont pas
-/// pris d'office (gratuité et tenue inconnues) : le parent les choisit après
-/// les avoir comparés. [disponibles] vide : liste inconnue, les deux alias.
+/// après tous les autres. Préversions, autres noms de code et modèles Pro ne
+/// sont pas pris d'office (gratuité et tenue inconnues) : le parent les choisit
+/// après les avoir comparés. [disponibles] vide : liste inconnue, les trois
+/// noms sûrs.
 List<String> ordreAutomatiqueGemini(
   Iterable<String> disponibles, {
   Set<String> enQuota = const {},
 }) {
-  final stables = disponibles.isEmpty
-      ? {kModeleGeminiLecon, kModeleGeminiRapide}
-      : disponibles.where(_regModeleStable.hasMatch).toSet();
+  final retenus = disponibles.isEmpty
+      ? {kModeleGeminiPrincipal, kModeleGeminiLecon, kModeleGeminiRapide}
+      : disponibles
+            .where(
+              (m) =>
+                  m == kModeleGeminiPrincipal || _regModeleStable.hasMatch(m),
+            )
+            .toSet();
   double rang(String id) => id.endsWith('-latest')
       ? double.infinity
       : double.tryParse(_regModeleStable.firstMatch(id)?.group(1) ?? '') ?? 0;
-  int lite(String id) => id.contains('-lite') ? 1 : 0;
-  final tries = stables.toList()
+  int groupe(String id) =>
+      id == kModeleGeminiPrincipal ? 0 : (_estLite(id) ? 2 : 1);
+  final tries = retenus.toList()
     ..sort((a, b) {
-      if (lite(a) != lite(b)) return lite(a) - lite(b);
+      if (groupe(a) != groupe(b)) return groupe(a) - groupe(b);
       final version = rang(b).compareTo(rang(a));
       return version != 0 ? version : a.compareTo(b);
     });
   // « -001 » double le nom court quand celui-ci est proposé.
   tries.removeWhere((m) {
     final court = m.replaceFirst(RegExp(r'-\d{3}$'), '');
-    return court != m && stables.contains(court);
+    return court != m && retenus.contains(court);
   });
   return [
     ...tries.where((m) => !enQuota.contains(m)),
@@ -220,12 +312,16 @@ class TestModeleGemini {
   final String code;
   final DateTime date;
 
-  const TestModeleGemini(this.etat, this.code, this.date);
+  /// Temps de réponse (`null` pour les anciens résultats).
+  final Duration? duree;
+
+  const TestModeleGemini(this.etat, this.code, this.date, [this.duree]);
 
   Map<String, dynamic> toJson() => {
     'etat': etat.name,
     'code': code,
     'date': date.toIso8601String(),
+    if (duree != null) 'dureeMs': duree!.inMilliseconds,
   };
 
   static TestModeleGemini? tryFromJson(Object? json) {
@@ -233,43 +329,152 @@ class TestModeleGemini {
     final etat = EtatModeleGemini.values.asNameMap()[json['etat']];
     final date = DateTime.tryParse('${json['date']}');
     if (etat == null || date == null) return null;
-    return TestModeleGemini(etat, '${json['code'] ?? ''}', date);
+    final ms = json['dureeMs'];
+    return TestModeleGemini(
+      etat,
+      '${json['code'] ?? ''}',
+      date,
+      ms is int ? Duration(milliseconds: ms) : null,
+    );
   }
 }
 
-/// Une seule toute petite demande texte pour savoir si [modele] répond.
+enum _Interruption { delai, silence, passage }
+
+class _Interrompu implements Exception {
+  final _Interruption cause;
+  const _Interrompu(this.cause);
+}
+
+/// La connexion a lâché après le début de la réponse.
+class _ReponseCoupee implements Exception {
+  const _ReponseCoupee();
+}
+
+/// Envoie une demande et lit la réponse au fil de l'eau. La requête est
+/// réellement interrompue à l'annulation, au passage au modèle suivant, après
+/// [timeout], ou après [silenceMax] sans un seul octet reçu.
+Future<({int statut, String corps})> _demander({
+  required http.Client client,
+  required Uri uri,
+  required String apiKey,
+  required String corps,
+  required Duration timeout,
+  Duration? silenceMax,
+  ControleGemini? controle,
+}) async {
+  controle?._verifier();
+  final abandon = Completer<void>();
+  final fin = Completer<({int statut, String corps})>();
+  void echouer(Object erreur) {
+    if (!fin.isCompleted) fin.completeError(erreur);
+  }
+
+  final total = Timer(
+    timeout,
+    () => echouer(const _Interrompu(_Interruption.delai)),
+  );
+  final silence = silenceMax == null || silenceMax >= timeout
+      ? null
+      : Timer(
+          silenceMax,
+          () => echouer(const _Interrompu(_Interruption.silence)),
+        );
+  controle?._passer = () => echouer(const _Interrompu(_Interruption.passage));
+  controle?._annulation.future.then((_) => echouer(const GenerationAnnulee()));
+
+  StreamSubscription<List<int>>? lecture;
+  Future<void> envoyer() async {
+    final demande =
+        http.AbortableRequest('POST', uri, abortTrigger: abandon.future)
+          ..headers['Content-Type'] = 'application/json'
+          ..headers['x-goog-api-key'] = apiKey
+          ..bodyBytes = utf8.encode(corps);
+    final reponse = await client.send(demande);
+    if (fin.isCompleted) {
+      // Arrivée trop tard : on la referme aussitôt.
+      reponse.stream.listen(null, onError: (_) {}).cancel().ignore();
+      return;
+    }
+    final octets = <int>[];
+    lecture = reponse.stream.listen(
+      (morceau) {
+        if (morceau.isEmpty) return;
+        silence?.cancel();
+        controle?._donnees();
+        octets.addAll(morceau);
+      },
+      onError: (Object _) => echouer(const _ReponseCoupee()),
+      onDone: () {
+        if (fin.isCompleted) return;
+        fin.complete((
+          statut: reponse.statusCode,
+          corps: utf8.decode(octets, allowMalformed: true),
+        ));
+      },
+      cancelOnError: true,
+    );
+  }
+
+  envoyer().catchError((Object e) => echouer(e));
+  try {
+    return await fin.future;
+  } finally {
+    total.cancel();
+    silence?.cancel();
+    controle?._passer = null;
+    // Sans effet si la réponse est complète, coupe la connexion sinon.
+    abandon.complete();
+    lecture?.cancel().ignore();
+  }
+}
+
+/// Le refus 400 vient peut-être du réglage de réflexion (pas de la clé).
+bool _refusPossibleReflexion(int statut, String corps) =>
+    statut == 400 && _echecHttp(statut, corps)?.arret == false;
+
+/// Une seule toute petite demande texte pour savoir si [modele] répond (une
+/// seconde sans réglage de réflexion s'il le refuse).
 Future<TestModeleGemini> testerModeleGemini({
   required http.Client client,
   required String apiKey,
   required String modele,
-  Duration timeout = const Duration(seconds: 45),
+  Duration timeout = kDelaiTestGemini,
+  ControleGemini? controle,
 }) async {
+  final chrono = Stopwatch()..start();
   TestModeleGemini resultat(EtatModeleGemini etat, String code) =>
-      TestModeleGemini(etat, code, DateTime.now());
+      TestModeleGemini(etat, code, DateTime.now(), chrono.elapsed);
+  Future<({int statut, String corps})> envoyer(
+    Map<String, dynamic>? reflexion,
+  ) => _demander(
+    client: client,
+    uri: Uri.https(
+      'generativelanguage.googleapis.com',
+      '/v1beta/models/$modele:generateContent',
+    ),
+    apiKey: apiKey.trim(),
+    corps: jsonEncode({
+      'contents': [
+        {
+          'role': 'user',
+          'parts': [
+            {'text': 'Réponds : ok'},
+          ],
+        },
+      ],
+      if (reflexion != null) 'generationConfig': {'thinkingConfig': reflexion},
+    }),
+    timeout: timeout - chrono.elapsed,
+    controle: controle,
+  );
   try {
-    final res = await client
-        .post(
-          Uri.https(
-            'generativelanguage.googleapis.com',
-            '/v1beta/models/$modele:generateContent',
-          ),
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': apiKey.trim(),
-          },
-          body: jsonEncode({
-            'contents': [
-              {
-                'role': 'user',
-                'parts': [
-                  {'text': 'Réponds : ok'},
-                ],
-              },
-            ],
-          }),
-        )
-        .timeout(timeout);
-    final statut = res.statusCode;
+    final reflexion = reflexionGemini(modele);
+    var res = await envoyer(reflexion);
+    if (reflexion != null && _refusPossibleReflexion(res.statut, res.corps)) {
+      res = await envoyer(null);
+    }
+    final statut = res.statut;
     if (statut >= 200 && statut < 300) {
       return resultat(EtatModeleGemini.disponible, '$statut');
     }
@@ -277,12 +482,14 @@ Future<TestModeleGemini> testerModeleGemini({
         statut == 402 ||
         statut == 429 ||
         ((statut == 400 || statut == 403) &&
-            res.body.toLowerCase().contains('billing'));
+            res.corps.toLowerCase().contains('billing'));
     return resultat(
       payant ? EtatModeleGemini.quota : EtatModeleGemini.erreur,
       '$statut',
     );
-  } on TimeoutException {
+  } on GenerationAnnulee {
+    rethrow;
+  } on _Interrompu {
     return resultat(EtatModeleGemini.erreur, 'délai dépassé');
   } catch (_) {
     return resultat(EtatModeleGemini.erreur, 'pas de connexion');
@@ -313,6 +520,12 @@ class ErreurGeminiLecon implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// La demande a été arrêtée par le parent.
+class GenerationAnnulee extends ErreurGeminiLecon {
+  const GenerationAnnulee()
+    : super('Création annulée. Rien n’a été enregistré.');
 }
 
 /// Consigne pédagogique complète donnée à Gemini pour fabriquer la leçon.
@@ -400,6 +613,8 @@ Future<LeconImportee> genererLeconDepuisPhotos({
   http.Client? client,
   Duration timeout = kDelaiTotalGemini,
   Duration delaiParEssai = kDelaiEssaiGemini,
+  Duration delaiSilence = kSilenceMaxGemini,
+  ControleGemini? controle,
   void Function(int jetons)? surUtilisation,
 }) async {
   final cle = apiKey.trim();
@@ -451,9 +666,12 @@ Future<LeconImportee> genererLeconDepuisPhotos({
       chrono: chrono,
       delaiTotal: timeout,
       delaiParEssai: delaiParEssai,
+      delaiSilence: delaiSilence,
+      controle: controle,
       surUtilisation: surUtilisation,
     );
 
+    controle?._verifier();
     try {
       return analyserJsonLecon(texte);
     } on FormatException catch (e) {
@@ -494,8 +712,11 @@ Future<LeconImportee> genererLeconDepuisPhotos({
         chrono: chrono,
         delaiTotal: timeout,
         delaiParEssai: delaiParEssai,
+        delaiSilence: delaiSilence,
+        controle: controle,
         surUtilisation: surUtilisation,
       );
+      controle?._verifier();
       try {
         return analyserJsonLecon(texteCorrige);
       } on FormatException catch (e2) {
@@ -549,6 +770,12 @@ _EchecEssai? _echecHttp(int statut, String body, {bool premier = true}) {
       'Gemini a refusé la demande (erreur 400). Réessaie avec une autre photo.',
       50,
     ),
+    503 => const _EchecEssai(
+      '503',
+      'Gemini est surchargé en ce moment (erreur 503). Réessaie dans quelques '
+          'minutes.',
+      60,
+    ),
     _ => _EchecEssai(
       '$statut',
       'Gemini a renvoyé une erreur (code $statut). Réessaie.',
@@ -561,9 +788,10 @@ _EchecEssai? _echecHttp(int statut, String body, {bool premier = true}) {
 const String _messageDelaiGemini =
     'Gemini a mis trop de temps à répondre. Réessaie dans un instant.';
 
-/// Essaie les modèles dans l'ordre (réponse à corriger, choix du parent, alias
-/// Flash, puis [ordreAutomatiqueGemini] sur la liste de la clé) et renvoie la
-/// réponse et le modèle qui l'a donnée.
+/// Essaie les modèles dans l'ordre (réponse à corriger, choix du parent,
+/// Hydrogen, Flash, Flash-Lite, puis [ordreAutomatiqueGemini] sur la liste de
+/// la clé) et renvoie la réponse et le modèle qui l'a donnée. Un Flash-Lite a
+/// toujours son tour : la dernière place et la fin du temps lui sont réservées.
 Future<(String, String)> _appelerAvecRepliModele({
   required http.Client client,
   required String apiKey,
@@ -575,6 +803,8 @@ Future<(String, String)> _appelerAvecRepliModele({
   required Stopwatch chrono,
   required Duration delaiTotal,
   required Duration delaiParEssai,
+  required Duration delaiSilence,
+  ControleGemini? controle,
   void Function(int jetons)? surUtilisation,
 }) async {
   final file = modeleUnique != null
@@ -582,17 +812,25 @@ Future<(String, String)> _appelerAvecRepliModele({
       : <String>{
           ?premier,
           ?modeleChoisi,
-          if (!modelesEnQuota.contains(kModeleGeminiLecon)) kModeleGeminiLecon,
+          for (final m in [kModeleGeminiPrincipal, kModeleGeminiLecon])
+            if (!modelesEnQuota.contains(m)) m,
+          [kModeleGeminiRapide, _modeleGeminiRapideBis].firstWhere(
+            (m) => !modelesEnQuota.contains(m),
+            orElse: () => kModeleGeminiRapide,
+          ),
         }.toList();
-  final essais = <(String, _EchecEssai)>[];
+  final essais = <_Essai>[];
   var listeDemandee = modeleUnique != null;
   var suivant = 0;
+  // Temps gardé pour le secours, et minimum utile pour un nouvel essai.
+  final reserve = delaiTotal ~/ 5;
+  final minimum = delaiTotal ~/ 20;
 
   while (essais.length < kMaxEssaisGemini) {
+    controle?._verifier();
     final reste = delaiTotal - chrono.elapsed;
     // Pas de nouvel essai sans un temps raisonnable : il coûterait du quota.
-    if (reste <= Duration.zero ||
-        (essais.isNotEmpty && reste < delaiParEssai ~/ 3)) {
+    if (reste <= Duration.zero || (essais.isNotEmpty && reste < minimum)) {
       break;
     }
     if (suivant >= file.length) {
@@ -600,11 +838,20 @@ Future<(String, String)> _appelerAvecRepliModele({
       listeDemandee = true;
       var decouverts = const <ModeleGemini>[];
       try {
-        decouverts = await listerModelesGeminiCompatibles(
+        final liste = listerModelesGeminiCompatibles(
           client: client,
           apiKey: apiKey,
           timeout: _plusCourt(reste, const Duration(seconds: 15)),
         );
+        decouverts = await Future.any([
+          liste,
+          if (controle != null)
+            controle._annulation.future.then(
+              (_) => throw const GenerationAnnulee(),
+            ),
+        ]);
+      } on GenerationAnnulee {
+        rethrow;
       } on ErreurGeminiLecon {
         // La liste ne sert qu'au secours : son échec ne masque rien.
       }
@@ -616,170 +863,239 @@ Future<(String, String)> _appelerAvecRepliModele({
       );
       continue;
     }
-    // Plus le temps que pour un essai complet : il revient au secours rapide.
-    if (essais.isNotEmpty &&
-        reste <= delaiParEssai &&
-        !modelesEnQuota.contains(kModeleGeminiRapide)) {
-      final secours = file.indexOf(kModeleGeminiRapide, suivant);
-      if (secours > suivant) {
-        file.insert(suivant, file.removeAt(secours));
-      }
+    final liteAttendu =
+        modeleUnique == null &&
+        !essais.any((e) => _estLite(e.modele) && e.echec.code != '404');
+    final secours = liteAttendu ? file.indexWhere(_estLite, suivant) : -1;
+    if (secours > suivant &&
+        (essais.length == kMaxEssaisGemini - 1 ||
+            (essais.isNotEmpty && reste <= reserve + minimum))) {
+      file.insert(suivant, file.removeAt(secours));
     }
     final modele = file[suivant++];
+    var limite = _plusCourt(reste, delaiParEssai);
+    if (liteAttendu &&
+        !_estLite(modele) &&
+        file.indexWhere(_estLite, suivant) >= 0 &&
+        reste > reserve) {
+      limite = _plusCourt(limite, reste - reserve);
+    }
+    final suite =
+        modeleUnique == null &&
+        essais.length + 1 < kMaxEssaisGemini &&
+        suivant < file.length;
+    controle?._essai(modele, suite);
+    // Un 403 ne condamne la clé que sur un alias sûr, tant que rien d'autre
+    // n'a été observé : ailleurs, il ne condamne que le modèle.
+    final cleSuspecte =
+        modeleUnique == null &&
+        modele != modeleChoisi &&
+        (modele == kModeleGeminiLecon || modele == kModeleGeminiRapide) &&
+        essais.every((e) => e.echec.code == '403');
+    final debut = chrono.elapsed;
     try {
       final texte = await _appelerGemini(
         client: client,
         modele: modele,
         apiKey: apiKey,
         contents: contents,
-        timeout: _plusCourt(reste, delaiParEssai),
-        // Un 403 sur un modèle choisi ne condamne pas la clé.
-        premier:
-            essais.isEmpty && modeleUnique == null && modele != modeleChoisi,
+        timeout: limite,
+        silenceMax: suite ? delaiSilence : null,
+        premier: cleSuspecte,
+        controle: controle,
         surUtilisation: surUtilisation,
       );
       return (texte, modele);
     } on _EchecEssai catch (e) {
-      essais.add((modele, e));
+      essais.add((modele: modele, echec: e, duree: chrono.elapsed - debut));
       if (e.arret) break;
     }
   }
   if (modeleUnique != null && essais.isNotEmpty) {
-    final echec = essais.first.$2;
+    final (modele: _, :echec, :duree) = essais.first;
     throw ErreurGeminiLecon(
       echec.code == '404'
           ? 'Ce modèle n’est pas disponible pour cette clé (erreur 404).'
           : echec.message,
-      details: '$modeleUnique : ${echec.code}',
+      details: '$modeleUnique : ${echec.code} (${dureeLisible(duree)})',
     );
   }
   throw _erreurFinale(essais, modeleChoisi);
 }
 
+typedef _Essai = ({String modele, _EchecEssai echec, Duration duree});
+
 Duration _plusCourt(Duration a, Duration b) => a < b ? a : b;
 
 /// Message final : la cause la plus utile (celle du modèle choisi à la main
 /// s'il y en a un), puis la liste des essais.
-ErreurGeminiLecon _erreurFinale(
-  List<(String, _EchecEssai)> essais,
-  String? modeleChoisi,
-) {
+ErreurGeminiLecon _erreurFinale(List<_Essai> essais, String? modeleChoisi) {
   if (essais.isEmpty) return const ErreurGeminiLecon(_messageDelaiGemini);
   final details = [
-    for (final (modele, echec) in essais) '$modele : ${echec.code}',
+    for (final e in essais)
+      '${e.modele} : ${e.echec.code} (${dureeLisible(e.duree)})',
   ].join('\n');
-  var cause = essais.first.$2;
-  for (final (_, echec) in essais) {
-    if (echec.priorite > cause.priorite) cause = echec;
+  var cause = essais.first.echec;
+  for (final e in essais) {
+    if (e.echec.priorite > cause.priorite) cause = e.echec;
   }
   var message = cause.message;
-  for (final (modele, echec) in essais) {
-    if (modele != modeleChoisi) continue;
-    final raison = echec.code == '404'
+  for (final e in essais) {
+    if (e.modele != modeleChoisi) continue;
+    final raison = e.echec.code == '404'
         ? 'Il n’est plus disponible pour cette clé (erreur 404).'
-        : echec.message;
+        : e.echec.message;
     message =
-        'Le modèle choisi « $modele » n’a pas marché. $raison\n'
+        'Le modèle choisi « ${e.modele} » n’a pas marché. $raison\n'
         'Tu peux repasser sur « Automatique » avec le bouton « Choisir ».';
     break;
   }
   return ErreurGeminiLecon(message, details: details);
 }
 
+/// Un essai avec [modele], réponse en flux. Si le modèle refuse le réglage de
+/// réflexion (400), une seconde demande part sans lui.
 Future<String> _appelerGemini({
   required http.Client client,
   required String modele,
   required String apiKey,
   required List<Map<String, dynamic>> contents,
   required Duration timeout,
+  required Duration? silenceMax,
   required bool premier,
+  ControleGemini? controle,
   void Function(int jetons)? surUtilisation,
 }) async {
   final uri = Uri.https(
     'generativelanguage.googleapis.com',
-    '/v1beta/models/$modele:generateContent',
+    '/v1beta/models/$modele:streamGenerateContent',
+    {'alt': 'sse'},
   );
-  final corps = jsonEncode({
-    'systemInstruction': {
-      'parts': [
-        {'text': kPromptSystemeGeminiLecon},
-      ],
-    },
-    'contents': contents,
-    'generationConfig': {
-      'responseMimeType': 'application/json',
-      'temperature': 0.3,
-    },
-  });
+  final chrono = Stopwatch()..start();
+  Future<({int statut, String corps})> envoyer(
+    Map<String, dynamic>? reflexion,
+  ) => _demander(
+    client: client,
+    uri: uri,
+    apiKey: apiKey,
+    corps: jsonEncode({
+      'systemInstruction': {
+        'parts': [
+          {'text': kPromptSystemeGeminiLecon},
+        ],
+      },
+      'contents': contents,
+      'generationConfig': {
+        'responseMimeType': 'application/json',
+        'temperature': 0.3,
+        'thinkingConfig': ?reflexion,
+      },
+    }),
+    timeout: timeout - chrono.elapsed,
+    silenceMax: silenceMax,
+    controle: controle,
+  );
 
-  final http.Response res;
-  try {
-    res = await client
-        .post(
-          uri,
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': apiKey,
-          },
-          body: corps,
+  var refus = false;
+  // Le premier refus reste visible dans la liste des essais.
+  _EchecEssai avecRefus(_EchecEssai e) => refus
+      ? _EchecEssai(
+          '400 avec réglage de réflexion, puis ${e.code}',
+          e.message,
+          e.priorite,
+          arret: e.arret,
         )
-        .timeout(timeout);
-  } on TimeoutException {
-    throw const _EchecEssai('délai dépassé', _messageDelaiGemini, 70);
+      : e;
+
+  try {
+    final reflexion = reflexionGemini(modele);
+    var res = await envoyer(reflexion);
+    if (reflexion != null && _refusPossibleReflexion(res.statut, res.corps)) {
+      refus = true;
+      res = await envoyer(null);
+    }
+    final echec = _echecHttp(res.statut, res.corps, premier: premier);
+    if (echec != null) throw echec;
+    return _texteReponse(res.corps, surUtilisation);
+  } on GenerationAnnulee {
+    rethrow;
+  } on _EchecEssai catch (e) {
+    throw avecRefus(e);
+  } on _Interrompu catch (e) {
+    throw avecRefus(switch (e.cause) {
+      _Interruption.delai => const _EchecEssai(
+        'délai dépassé',
+        _messageDelaiGemini,
+        70,
+      ),
+      _Interruption.silence => const _EchecEssai(
+        'aucune réponse',
+        _messageDelaiGemini,
+        70,
+      ),
+      _Interruption.passage => const _EchecEssai(
+        'passé à ta demande',
+        'Tu es passé au modèle suivant.',
+        5,
+      ),
+    });
+  } on _ReponseCoupee {
+    throw avecRefus(_echecCoupure);
   } catch (_) {
-    throw const _EchecEssai(
-      'pas de connexion',
-      'Impossible de joindre Gemini. Vérifie la connexion internet.',
-      90,
-      arret: true,
+    throw avecRefus(
+      _EchecEssai(
+        'pas de connexion',
+        'Impossible de joindre Gemini. Vérifie la connexion internet.',
+        90,
+        // Après une longue attente, le modèle suivant garde sa chance.
+        arret: chrono.elapsed < const Duration(seconds: 30),
+      ),
     );
   }
+}
 
-  final echec = _echecHttp(res.statusCode, res.body, premier: premier);
-  if (echec != null) throw echec;
+const _EchecEssai _echecCoupure = _EchecEssai(
+  'réponse coupée',
+  'La réponse de Gemini a été coupée en route. Réessaie.',
+  75,
+);
 
+/// Texte d'une réponse : flux « data: … » (alt=sse) ou objet JSON simple.
+String _texteReponse(String corps, void Function(int jetons)? surUtilisation) {
+  final texte = StringBuffer();
+  var jetons = 0;
+  var terminee = false;
+  var flux = false;
   try {
-    final json = jsonDecode(res.body) as Map<String, dynamic>;
-    final usage = json['usageMetadata'];
-    final jetons = usage is Map ? (usage['totalTokenCount'] as int?) ?? 0 : 0;
-    surUtilisation?.call(jetons);
-    final candidates = json['candidates'] as List?;
-    if (candidates == null || candidates.isEmpty) {
-      throw const _EchecEssai(
-        'réponse vide',
-        'Gemini n’a retourné aucune leçon. Essaie avec une photo plus nette.',
-        65,
-        arret: true,
-      );
-    }
-    final first = candidates.first as Map<String, dynamic>;
-    final content = first['content'] as Map<String, dynamic>?;
-    final parts = content?['parts'] as List?;
-    if (parts == null || parts.isEmpty) {
-      throw const _EchecEssai(
-        'réponse vide',
-        'Réponse Gemini vide. Essaie avec une photo plus nette.',
-        65,
-        arret: true,
-      );
-    }
-    final buffer = StringBuffer();
-    for (final part in parts) {
-      // La réflexion éventuelle du modèle ne fait pas partie de la réponse.
-      if (part is Map && part['text'] is String && part['thought'] != true) {
-        buffer.write(part['text'] as String);
+    final lignes = [
+      for (final l in const LineSplitter().convert(corps))
+        if (l.startsWith('data:')) l.substring(5),
+    ];
+    flux = lignes.isNotEmpty;
+    for (final brut in flux ? lignes : [corps]) {
+      final json = jsonDecode(brut) as Map<String, dynamic>;
+      final erreur = json['error'];
+      if (erreur is Map) {
+        final code = erreur['code'];
+        throw _echecHttp(code is int ? code : 500, brut, premier: false) ??
+            _echecCoupure;
+      }
+      final usage = json['usageMetadata'];
+      if (usage is Map) {
+        jetons = (usage['totalTokenCount'] as int?) ?? jetons;
+      }
+      final candidates = json['candidates'] as List?;
+      if (candidates == null || candidates.isEmpty) continue;
+      final first = candidates.first as Map<String, dynamic>;
+      if (first['finishReason'] != null) terminee = true;
+      final content = first['content'] as Map<String, dynamic>?;
+      for (final part in content?['parts'] as List? ?? const []) {
+        // La réflexion du modèle ne fait pas partie de la réponse.
+        if (part is Map && part['text'] is String && part['thought'] != true) {
+          texte.write(part['text'] as String);
+        }
       }
     }
-    final texte = buffer.toString().trim();
-    if (texte.isEmpty) {
-      throw const _EchecEssai(
-        'réponse vide',
-        'Réponse Gemini vide. Essaie avec une photo plus nette.',
-        65,
-        arret: true,
-      );
-    }
-    return texte;
   } on _EchecEssai {
     rethrow;
   } catch (_) {
@@ -787,9 +1103,20 @@ Future<String> _appelerGemini({
       'réponse illisible',
       'Réponse de Gemini illisible. Réessaie.',
       65,
-      arret: true,
     );
   }
+  surUtilisation?.call(jetons);
+  // Un flux sans raison de fin s'est arrêté en cours de route.
+  if (flux && !terminee) throw _echecCoupure;
+  final propre = texte.toString().trim();
+  if (propre.isEmpty) {
+    throw const _EchecEssai(
+      'réponse vide',
+      'Gemini n’a retourné aucune leçon. Essaie avec une photo plus nette.',
+      65,
+    );
+  }
+  return propre;
 }
 
 /// Détecte le type MIME d'une image d'après ses premiers octets ou son nom.

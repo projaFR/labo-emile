@@ -12,6 +12,7 @@ import '../services/gemini_quota_store.dart';
 import '../services/ouvrir_lien.dart';
 import '../services/settings_service.dart';
 import '../theme.dart';
+import '../widgets/attente_gemini.dart';
 import '../widgets/badge_rond.dart';
 import '../widgets/dialogue_cle_gemini.dart';
 import '../widgets/dialogue_modeles_gemini.dart';
@@ -61,6 +62,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
   bool _cleChargee = false;
   UtilisationGeminiJour? _utilisationGemini;
   bool _enCours = false;
+  ControleGemini? _controle;
   String? _erreurPhoto;
   ErreurGeminiLecon? _erreurGemini;
   String? _errorMessage;
@@ -158,6 +160,8 @@ class _ImportLeconViewState extends State<ImportLeconView> {
 
   @override
   void dispose() {
+    // Écran fermé pendant l'attente : la demande est abandonnée.
+    _controle?.annuler();
     _jsonController.dispose();
     _precisionController.dispose();
     _codeController.dispose();
@@ -175,6 +179,11 @@ class _ImportLeconViewState extends State<ImportLeconView> {
       _erreurPhoto = null;
     });
   }
+
+  /// Les sélecteurs de photo sont natifs : les tests ajoutent ici.
+  @visibleForTesting
+  void ajouterPhotoPourTest(PhotoLecon photo) =>
+      setState(() => _photos.add(photo));
 
   Future<void> _prendrePhoto() async {
     if (_photos.length >= 3 || _enCours) return;
@@ -220,9 +229,15 @@ class _ImportLeconViewState extends State<ImportLeconView> {
   Future<void> _fabriquerAvecGemini() async {
     final cle = _cleGemini;
     if (cle == null || _photos.isEmpty || _enCours) return;
+    final controle = ControleGemini();
+    controle.surChangement = () {
+      if (mounted) setState(() {});
+    };
     setState(() {
       _enCours = true;
+      _controle = controle;
       _erreurPhoto = null;
+      _erreurGemini = null;
       _apercu = null;
     });
     var jetonsRecus = 0;
@@ -237,6 +252,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
         modelePrefere: _modelePrefere,
         modelesEnQuota: await lireModelesGeminiEnQuota(),
         client: client,
+        controle: controle,
         surUtilisation: (jetons) {
           appelsRecus++;
           jetonsRecus += jetons;
@@ -251,6 +267,17 @@ class _ImportLeconViewState extends State<ImportLeconView> {
       setState(() {
         _apercu = lecon;
         _codeController.text = lecon.lecon.code ?? '';
+        _utilisationGemini = util;
+      });
+    } on GenerationAnnulee catch (e) {
+      // La demande envoyée compte dans la jauge, aucune leçon n'est gardée.
+      final util = await GeminiQuotaStore.enregistrer(
+        appelsAjoutes: appelsRecus > 0 ? appelsRecus : 1,
+        jetonsAjoutes: jetonsRecus,
+      );
+      if (!mounted) return;
+      setState(() {
+        _erreurPhoto = e.message;
         _utilisationGemini = util;
       });
     } on ErreurGeminiLecon catch (e) {
@@ -274,7 +301,12 @@ class _ImportLeconViewState extends State<ImportLeconView> {
       );
     } finally {
       client.close();
-      if (mounted) setState(() => _enCours = false);
+      if (mounted) {
+        setState(() {
+          _enCours = false;
+          _controle = null;
+        });
+      }
     }
   }
 
@@ -593,27 +625,9 @@ class _ImportLeconViewState extends State<ImportLeconView> {
             ),
           ),
         ],
-        if (_enCours) ...[
+        if (_controle != null) ...[
           const SizedBox(height: 12),
-          Row(
-            children: [
-              const SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(strokeWidth: 2.5),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'Gemini lit la photo et prépare la '
-                  '${_feuilleDictee ? 'dictée' : 'leçon'}. Souvent moins '
-                  'd’une minute, parfois jusqu’à 3 minutes : garde cet écran '
-                  'ouvert…',
-                  style: const TextStyle(fontSize: 13, color: LaboPalette.muted),
-                ),
-              ),
-            ],
-          ),
+          AttenteGemini(controle: _controle!, dictee: _feuilleDictee),
         ],
         if (_erreurPhoto != null) ...[
           const SizedBox(height: 10),

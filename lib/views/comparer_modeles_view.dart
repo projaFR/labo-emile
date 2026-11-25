@@ -6,9 +6,14 @@ import '../services/gemini_key_store.dart';
 import '../services/gemini_lecon_service.dart';
 import '../services/gemini_quota_store.dart';
 import '../theme.dart';
+import '../widgets/attente_gemini.dart';
 
-/// Résultat d'une colonne : une leçon lue, ou un échec.
-typedef _Resultat = ({LeconImportee? lecon, ErreurGeminiLecon? erreur});
+/// Résultat d'une colonne : une leçon lue, ou un échec, et le temps pris.
+typedef _Resultat = ({
+  LeconImportee? lecon,
+  ErreurGeminiLecon? erreur,
+  Duration duree,
+});
 
 /// Envoie les mêmes photos à deux modèles et montre les deux réponses.
 /// Rien n'est enregistré ni importé : seul « Garder ce modèle » agit, sur la
@@ -43,6 +48,19 @@ class _ComparerModelesViewState extends State<ComparerModelesView> {
   List<ModeleGemini> _compares = const [];
   List<_Resultat?> _resultats = const [];
   bool _enCours = false;
+  List<ControleGemini> _controles = const [];
+
+  @override
+  void dispose() {
+    _annuler();
+    super.dispose();
+  }
+
+  void _annuler() {
+    for (final c in _controles) {
+      c.annuler();
+    }
+  }
 
   @override
   void initState() {
@@ -87,33 +105,44 @@ class _ComparerModelesViewState extends State<ComparerModelesView> {
         for (final id in [a, b]) _modeles!.firstWhere((m) => m.id == id),
       ];
       _resultats = [null, null];
+      _controles = [ControleGemini(), ControleGemini()];
     });
+    final controles = _controles;
     var jetons = 0;
     Future<void> lancer(int i) async {
       final client = widget.nouveauClient();
-      _Resultat resultat;
+      final chrono = Stopwatch()..start();
+      LeconImportee? lecon;
+      ErreurGeminiLecon? erreur;
       try {
-        final lecon = await genererLeconDepuisPhotos(
+        lecon = await genererLeconDepuisPhotos(
           apiKey: widget.apiKey,
           photos: widget.photos,
           commentaireParent: widget.commentaireParent,
           feuilleDictee: widget.feuilleDictee,
           modeleUnique: _compares[i].id,
           client: client,
+          controle: controles[i],
           surUtilisation: (n) => jetons += n,
         );
-        resultat = (lecon: lecon, erreur: null);
+      } on GenerationAnnulee {
+        erreur = const ErreurGeminiLecon('Comparaison annulée.');
       } on ErreurGeminiLecon catch (e) {
-        resultat = (lecon: null, erreur: e);
+        erreur = e;
       } catch (_) {
-        resultat = (
-          lecon: null,
-          erreur: const ErreurGeminiLecon('Erreur inattendue.'),
-        );
+        erreur = const ErreurGeminiLecon('Erreur inattendue.');
       } finally {
         client.close();
       }
-      if (mounted) setState(() => _resultats[i] = resultat);
+      if (mounted) {
+        setState(
+          () => _resultats[i] = (
+            lecon: lecon,
+            erreur: erreur,
+            duree: chrono.elapsed,
+          ),
+        );
+      }
     }
 
     await Future.wait([lancer(0), lancer(1)]);
@@ -176,9 +205,22 @@ class _ComparerModelesViewState extends State<ComparerModelesView> {
             style: const TextStyle(fontSize: 11, color: LaboPalette.muted),
           ),
           const SizedBox(height: 8),
-          if (r == null)
-            const Center(child: CircularProgressIndicator())
-          else if (r.erreur != null) ...[
+          if (r != null)
+            Text(
+              'Durée : ${dureeLisible(r.duree)}',
+              style: const TextStyle(fontSize: 12, color: LaboPalette.muted),
+            ),
+          if (r == null) ...[
+            const Center(child: CircularProgressIndicator()),
+            const SizedBox(height: 6),
+            Chronometre(
+              builder: (ecoule) => Text(
+                'Temps écoulé : ${dureeLisible(ecoule)}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+          ] else if (r.erreur != null) ...[
             Text(
               r.erreur!.message,
               style: const TextStyle(
@@ -310,10 +352,17 @@ class _ComparerModelesViewState extends State<ComparerModelesView> {
                   icon: const Icon(Icons.compare_arrows),
                   label: Text(
                     _enCours
-                        ? 'Comparaison en cours (jusqu’à 90 secondes)…'
+                        ? 'Comparaison en cours (5 minutes au plus)…'
                         : 'Lancer la comparaison (2 demandes)',
                   ),
                 ),
+                if (_enCours)
+                  TextButton.icon(
+                    key: const ValueKey('annuler-comparaison'),
+                    onPressed: _annuler,
+                    icon: const Icon(Icons.close),
+                    label: const Text('Annuler'),
+                  ),
               ],
               if (_compares.isNotEmpty) ...[
                 const SizedBox(height: 16),

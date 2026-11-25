@@ -121,10 +121,10 @@ void main() {
         _modele(inutile),
     ]);
     expect(trierModelesPourMenu(modeles).map((m) => m.id), [
+      'gemini-4-hydrogen',
       'gemini-flash-latest',
       'gemini-flash-lite-latest',
       'gemma-4-31b-it',
-      'gemini-4-hydrogen',
       'gemini-3-pro-preview',
     ]);
     expect(modeles.first.nom, '4 Hydrogen');
@@ -149,8 +149,9 @@ void main() {
     expect(modeles.map((m) => m.id), ['gemini-a', 'gemini-4-hydrogen']);
   });
 
-  test('ordre automatique : Flash, Lite en secours, quota à la fin', () {
+  test('ordre automatique : Hydrogen, Flash, Lite, quota à la fin', () {
     const liste = [
+      'gemini-9-oxygen',
       'gemini-4-hydrogen',
       'gemini-3.5-flash-lite',
       'gemini-3.5-flash',
@@ -160,6 +161,7 @@ void main() {
       'gemini-flash-lite-latest',
     ];
     expect(ordreAutomatiqueGemini(liste), [
+      'gemini-4-hydrogen',
       'gemini-flash-latest',
       'gemini-3.8-flash',
       'gemini-3.5-flash',
@@ -213,29 +215,31 @@ void main() {
 
   test('automatique : préféré d’abord, quota derrière', () async {
     expect(await appels(), [
-      'gemini-flash-latest',
-      'gemini-3.8-flash',
-      'gemini-flash-lite-latest',
-    ]);
-    // Un 403 sur le modèle préféré ne bloque pas les autres.
-    expect(await appels(prefere: 'gemini-4-hydrogen'), [
       'gemini-4-hydrogen',
       'gemini-flash-latest',
+      'gemini-flash-lite-latest',
       'gemini-3.8-flash',
+    ]);
+    // Un 403 sur le modèle préféré ne bloque pas les autres.
+    expect(await appels(prefere: 'gemini-9-oxygen'), [
+      'gemini-9-oxygen',
+      'gemini-4-hydrogen',
+      'gemini-flash-latest',
       'gemini-flash-lite-latest',
     ]);
     expect(await appels(quota: {'gemini-flash-latest'}), [
-      'gemini-3.8-flash',
+      'gemini-4-hydrogen',
       'gemini-flash-lite-latest',
+      'gemini-3.8-flash',
       'gemini-flash-latest',
     ]);
   });
 
-  test('après un long délai, le dernier essai va au secours Lite', () async {
+  test('après un long délai, le secours Lite passe devant', () async {
     final appeles = await appels(
-      lents: {'gemini-flash-latest'},
-      delai: const Duration(milliseconds: 200),
-      total: const Duration(milliseconds: 390),
+      lents: {'gemini-4-hydrogen'},
+      delai: const Duration(milliseconds: 400),
+      total: const Duration(milliseconds: 440),
     );
     expect(appeles[1], 'gemini-flash-lite-latest');
   });
@@ -384,7 +388,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Aucun repli ni correction : exactement les deux modèles choisis.
-      expect(appeles, ['gemini-flash-latest', 'gemini-4-hydrogen']);
+      expect(appeles, ['gemini-4-hydrogen', 'gemini-flash-latest']);
       for (final t in [
         'Les contes',
         'Les noms au pluriel prennent un s.',
@@ -393,22 +397,22 @@ void main() {
             'ils admirent',
         '• J\'admire la mer.',
         '• Les contes sont jolis.',
-        'gemini-4-hydrogen : 429',
+        'gemini-4-hydrogen : 429 (0 s)',
       ]) {
         expect(find.text(t), findsOneWidget, reason: t);
       }
       expect(find.textContaining(_cle), findsNothing);
-      expect(find.byKey(const ValueKey('garder-1')), findsNothing);
-      final a = tester.getTopLeft(find.text('Flash'));
-      final b = tester.getTopLeft(find.text('4 Hydrogen'));
+      expect(find.byKey(const ValueKey('garder-0')), findsNothing);
+      final a = tester.getTopLeft(find.text('4 Hydrogen'));
+      final b = tester.getTopLeft(find.text('Flash'));
       expect(largeur > 640 ? a.dy == b.dy : b.dy > a.dy, isTrue);
 
       // Rien d'enregistré hors la jauge, avant « Garder ce modèle ».
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getKeys(), {'gemini_quota_jour_v1'});
       expect((await GeminiQuotaStore.charger()).appels, 2);
-      await tester.ensureVisible(find.byKey(const ValueKey('garder-0')));
-      await tester.tap(find.byKey(const ValueKey('garder-0')));
+      await tester.ensureVisible(find.byKey(const ValueKey('garder-1')));
+      await tester.tap(find.byKey(const ValueKey('garder-1')));
       await tester.pumpAndSettle();
       expect(await lireModeleGeminiPrefere(), 'gemini-flash-latest');
       expect(find.text('Modèle gardé'), findsOneWidget);

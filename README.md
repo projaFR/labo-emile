@@ -99,6 +99,12 @@ dependencies:
 
 ## 🤖 Générer des leçons avec Gemini
 
+### Création depuis une photo : modèles et attente (2.0.23)
+- **Automatique** : le modèle gardé par le parent, sinon `gemini-4-hydrogen`, puis un Flash, puis Flash-Lite en secours (réflexion réduite à `low` pour Hydrogen et les Flash 3.x).
+- **Attente** : 5 minutes au plus par modèle, 8 au total ; un modèle muet 2 minutes est abandonné s’il reste un suivant. « Annuler » et « Essayer le modèle suivant » coupent la demande.
+- **Tester** attend jusqu’à 2 minutes et affiche le temps de réponse.
+
+
 ### Format JSON attendu
 
 ```json

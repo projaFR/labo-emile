@@ -320,7 +320,7 @@ Future<void> main() async {
   assert(liste.length == 3 && liste.last.id == 'gemini-4-hydrogen');
   assert(
     ordreAutomatiqueGemini(liste.map((m) => m.id)).join(',') ==
-        'gemini-3.8-flash,gemini-3.5-flash-lite',
+        'gemini-4-hydrogen,gemini-3.8-flash,gemini-3.5-flash-lite',
   );
 
   final cheminsAppeles = <String>[];
@@ -358,7 +358,10 @@ Future<void> main() async {
     }
     final body = jsonDecode(req.body) as Map<String, dynamic>;
     final genCfg = body['generationConfig'] as Map<String, dynamic>;
-    assert(!genCfg.containsKey('thinkingConfig'));
+    assert(
+      genCfg.containsKey('thinkingConfig') ==
+          !req.url.path.contains('-lite'),
+    );
     return http.Response('{"error":{"code":404}}', 404);
   });
 
@@ -368,10 +371,10 @@ Future<void> main() async {
     client: clientRepli404,
   );
   assert(r404.lecon.titre == 'Le pluriel des noms en -ou');
-  assert(cheminsAppeles.length == 3);
-  assert(cheminsAppeles[0].contains(kModeleGeminiLecon));
-  assert(cheminsAppeles[1] == 'GET /v1beta/models');
-  assert(cheminsAppeles[2].contains('gemini-3.1-flash-lite'));
+  assert(cheminsAppeles.length == 5);
+  assert(cheminsAppeles[0].contains(kModeleGeminiPrincipal));
+  assert(cheminsAppeles[3] == 'GET /v1beta/models');
+  assert(cheminsAppeles[4].contains('gemini-3.1-flash-lite'));
 
   // 5e. Repli automatique sur 429 et sur timeout vers un autre modèle disponible.
   for (final simulerTimeout in [false, true]) {

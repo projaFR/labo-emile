@@ -5,13 +5,16 @@ import '../services/gemini_key_store.dart';
 import '../services/gemini_lecon_service.dart';
 import '../services/gemini_quota_store.dart';
 import '../theme.dart';
+import 'attente_gemini.dart';
 
 String _deuxChiffres(int n) => n.toString().padLeft(2, '0');
 
 /// Résultat d'un test en clair, avec sa date.
 String libelleTestModele(TestModeleGemini t) {
+  final duree = t.duree;
+  final en = duree == null ? '' : ' en ${dureeLisible(duree)}';
   final etat = switch (t.etat) {
-    EtatModeleGemini.disponible => 'Disponible',
+    EtatModeleGemini.disponible => 'Disponible$en',
     EtatModeleGemini.quota => 'Quota épuisé ou payant pour toi',
     EtatModeleGemini.erreur => 'Erreur',
   };
@@ -45,21 +48,36 @@ class DialogueModelesGemini extends StatefulWidget {
 class _DialogueModelesGeminiState extends State<DialogueModelesGemini> {
   late final Map<String, TestModeleGemini> _tests = Map.of(widget.tests);
   String? _enTest;
+  ControleGemini? _controle;
+
+  @override
+  void dispose() {
+    _controle?.annuler();
+    super.dispose();
+  }
 
   /// Un seul test à la fois, toujours demandé par le parent (petit quota).
   Future<void> _tester(String modele) async {
     if (_enTest != null) return;
-    setState(() => _enTest = modele);
+    final controle = ControleGemini();
+    setState(() {
+      _enTest = modele;
+      _controle = controle;
+    });
     final client = widget.nouveauClient();
     try {
       final test = await testerModeleGemini(
         client: client,
         apiKey: widget.apiKey,
         modele: modele,
+        controle: controle,
       );
       await enregistrerTestModeleGemini(modele, test);
       await GeminiQuotaStore.enregistrer(appelsAjoutes: 1);
       _tests[modele] = test;
+    } on GenerationAnnulee {
+      // Rien de noté : le résultat précédent reste, la demande est comptée.
+      await GeminiQuotaStore.enregistrer(appelsAjoutes: 1);
     } finally {
       client.close();
       if (mounted) setState(() => _enTest = null);
@@ -96,7 +114,15 @@ class _DialogueModelesGeminiState extends State<DialogueModelesGemini> {
                     ),
                   ),
                   Text(m.id, style: petit),
-                  if (test != null) ...[
+                  if (_enTest == m.id)
+                    Chronometre(
+                      builder: (ecoule) => Text(
+                        'Test en cours : ${dureeLisible(ecoule)} '
+                        '(2 minutes au plus)',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    )
+                  else if (test != null) ...[
                     Text(
                       libelleTestModele(test),
                       style: TextStyle(
@@ -115,12 +141,12 @@ class _DialogueModelesGeminiState extends State<DialogueModelesGemini> {
               ),
             ),
             _enTest == m.id
-                ? const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 22),
-                    child: SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                ? TextButton(
+                    key: const ValueKey('annuler-test'),
+                    onPressed: () => _controle?.annuler(),
+                    child: const Text(
+                      'Annuler',
+                      style: TextStyle(fontSize: 12),
                     ),
                   )
                 : TextButton(
@@ -167,7 +193,8 @@ class _DialogueModelesGeminiState extends State<DialogueModelesGemini> {
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               subtitle: const Text(
-                'Le meilleur Flash d’abord, Flash-Lite en secours.',
+                'Gemini 4 Hydrogen d’abord, puis Flash, Flash-Lite en '
+                'secours.',
               ),
               onTap: () =>
                   Navigator.pop(context, const ModeleGemini('', 'Automatique')),

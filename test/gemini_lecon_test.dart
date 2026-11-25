@@ -282,7 +282,11 @@ void main() {
       for (final dictee in [false, true]) {
         final appeles = <String>[];
         await echec(faux(appeles, {}), dictee: dictee);
-        expect(appeles, [kModeleGeminiLecon, kModeleGeminiRapide]);
+        expect(appeles, [
+          kModeleGeminiPrincipal,
+          kModeleGeminiLecon,
+          kModeleGeminiRapide,
+        ]);
       }
     });
 
@@ -291,7 +295,7 @@ void main() {
       final e = await echec(
         faux(
           appeles,
-          {kModeleGeminiLecon: 0},
+          {kModeleGeminiPrincipal: 0},
           liste: [
             'gemini-9-hydrogen',
             'gemini-2.0-flash',
@@ -302,14 +306,15 @@ void main() {
         ),
       );
       expect(appeles.length, kMaxEssaisGemini);
+      // La liste ajoute des Flash, mais la 4e demande est la dernière.
       expect(appeles, [
+        kModeleGeminiPrincipal,
         kModeleGeminiLecon,
+        kModeleGeminiRapide,
         'gemini-2.0-flash',
-        'gemini-1.5-flash',
-        'gemini-1.0-flash',
       ]);
       expect(e.message, contains('trop de temps'));
-      expect(e.details, contains('$kModeleGeminiLecon : délai dépassé'));
+      expect(e.details, contains('$kModeleGeminiPrincipal : délai dépassé'));
       expect(e.details, contains('gemini-2.0-flash : 404'));
       expect('${e.message}${e.details}', isNot(contains('secret')));
       expect('${e.message}${e.details}', isNot(contains('AIza')));
@@ -328,12 +333,16 @@ void main() {
         photos: [photo],
         feuilleDictee: true,
         client: faux(appeles, {
-          kModeleGeminiLecon: 0,
+          kModeleGeminiPrincipal: 0,
           kModeleGeminiRapide: 200,
         }),
         delaiParEssai: const Duration(milliseconds: 60),
       );
-      expect(appeles, [kModeleGeminiLecon, kModeleGeminiRapide]);
+      expect(appeles, [
+        kModeleGeminiPrincipal,
+        kModeleGeminiLecon,
+        kModeleGeminiRapide,
+      ]);
     });
 
     test('attente totale bornée', () async {
@@ -343,15 +352,17 @@ void main() {
           apiKey: 'AIza123',
           photos: [photo],
           client: faux(appeles, {
+            kModeleGeminiPrincipal: 0,
             kModeleGeminiLecon: 0,
             kModeleGeminiRapide: 0,
           }),
-          delaiParEssai: const Duration(milliseconds: 90),
-          timeout: const Duration(milliseconds: 100),
+          delaiParEssai: const Duration(milliseconds: 200),
+          timeout: const Duration(milliseconds: 200),
         ),
         throwsA(isA<ErreurGeminiLecon>()),
       );
-      expect(appeles, [kModeleGeminiLecon]);
+      // Hydrogen s'arrête avant la fin : le Lite garde son tour.
+      expect(appeles, [kModeleGeminiPrincipal, kModeleGeminiRapide]);
     });
 
     test('modèle choisi à la main : le message le nomme', () async {
