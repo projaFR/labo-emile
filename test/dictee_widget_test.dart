@@ -9,6 +9,7 @@ import 'package:myapp/services/settings_service.dart';
 import 'package:myapp/services/voix_base.dart';
 import 'package:myapp/theme.dart';
 import 'package:myapp/views/dictee_edition_view.dart';
+import 'package:myapp/views/dictee_seance_screen.dart';
 import 'package:myapp/views/home_screen.dart';
 import 'package:myapp/views/import_lecon_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -103,6 +104,7 @@ void main() {
 
     await ecrire('des gen');
     expect(find.byKey(const Key('faute_surlignee')), findsOneWidget);
+    expect(champ.controller!.text, isEmpty, reason: 'mot isolé : champ vidé');
     expect(find.text('des gens'), findsNothing, reason: 'pas encore montré');
     await ecrire('des jens');
     expect(find.byKey(const Key('bon_texte')), findsOneWidget);
@@ -122,6 +124,59 @@ void main() {
     await _fermer(tester);
   });
 
+  testWidgets('bilan : la phrase reste dans le champ pour être corrigée', (
+    tester,
+  ) async {
+    await _preparer(tester);
+    const phrase = 'Les gens admirent les ruines.';
+    await tester.pumpWidget(
+      _appli(
+        DicteeSeanceScreen(
+          dictee: dicteeSintra(),
+          activite: ActiviteDictee.bilan,
+          items: [itemPhrase(phrase)],
+          voix: FausseVoix(),
+          onSuccess: () {},
+          onFailure: () {},
+          onDecouvert: (_) {},
+          onTerminee: (_) => false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Commencer'));
+    await tester.pumpAndSettle();
+
+    final champ = find.byKey(const Key('saisie_dictee'));
+    String contenu() => tester.widget<TextField>(champ).controller!.text;
+    Future<void> verifier([String? t]) async {
+      if (t != null) await tester.enterText(champ, t);
+      await tester.tap(find.text('Vérifier'));
+      await tester.pumpAndSettle();
+    }
+
+    const faux = 'les gens admirent les ruine';
+    await verifier(faux);
+    expect(contenu(), faux);
+    expect(find.byKey(const Key('faute_surlignee')), findsOneWidget);
+    // Sans changement : le 2e essai n'est pas consommé.
+    await verifier();
+    expect(find.byKey(const Key('bon_texte')), findsNothing);
+    const encoreFaux = 'les gens admirent les ruinse';
+    await verifier(encoreFaux);
+    expect(contenu(), encoreFaux);
+    expect(find.byKey(const Key('bon_texte')), findsOneWidget);
+    await verifier();
+    await verifier();
+    expect(find.text('Continuer, on le reverra'), findsNothing);
+    final cle = cleMot('fr', 'les ruines');
+    expect(MemoireService().memoire.etat(cle)!.ratees, 1);
+    await verifier(phrase);
+    expect(find.text('Voir le résultat'), findsOneWidget);
+    expect(MemoireService().memoire.etat(cle)!.reps, 1);
+    await _fermer(tester);
+  });
+
   testWidgets('sans voix française : message clair, pas de dictée', (
     tester,
   ) async {
@@ -134,7 +189,13 @@ void main() {
     await tester.tap(find.text('Toutes les activités'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('activite_bilan')), findsOneWidget);
+    // Aucun mot appris : la dictée de mots commence par la découverte.
     await tester.tap(find.byKey(const Key('activite_mots')));
+    await tester.pumpAndSettle();
+    expect(find.text('Découvrir les mots'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('activite_bilan')));
     await tester.pumpAndSettle();
     expect(find.textContaining('Pas de voix française'), findsOneWidget);
     expect(find.text('Commencer'), findsNothing);

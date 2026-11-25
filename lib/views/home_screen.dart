@@ -646,9 +646,15 @@ class _HomeScreenState extends State<HomeScreen> {
   LeconRef? get _dicteeDeLaSemaine =>
       dicteeCourante(_toutesDuNiveau) ?? dicteeCourante(_toutes);
 
-  Future<void> _lancerDictee(LeconRef r, ActiviteDictee activite) async {
+  Future<void> _lancerDictee(LeconRef r, ActiviteDictee demandee) async {
     final d = r.lecon.dictee!;
     final titre = r.lecon.titre;
+    final activite = activiteALancer(
+      demandee,
+      d,
+      _motsVus[titre] ?? const {},
+      _memoire,
+    );
     final items = composerSeance(
       activite,
       d,

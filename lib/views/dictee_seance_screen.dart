@@ -103,6 +103,7 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
     _saisie = SaisieDictee(_item.attendu);
     _regarde = _decouverte;
     _essais.clear();
+    _envoye = null;
     _note = false;
     _champ.clear();
   }
@@ -123,9 +124,21 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
     });
   }
 
+  /// Phrase : le texte reste dans le champ, Émile corrige seulement la faute.
+  bool get _phrase => _item.type == TypeItem.phrase;
+
+  /// Dernier texte compté comme essai ou recopie.
+  String? _envoye;
+
   void _verifier() {
     // Verbes : accepter aussi « tu admires » quand seul le verbe est demandé.
     final texte = saisieForme(_item, _champ.text);
+    // Phrase renvoyée sans changement (double appui) : rien n'est compté.
+    final norme = normaliserSaisie(texte).texte;
+    if (_phrase && norme == _envoye) {
+      _donnerFocus();
+      return;
+    }
     final evenement = _saisie.valider(texte);
     if (evenement == EvenementSaisie.ignore) {
       _donnerFocus();
@@ -136,6 +149,7 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
         evenement == EvenementSaisie.aRecopier) {
       _essais.add(texte);
     }
+    _envoye = norme;
     _noter();
     switch (evenement) {
       case EvenementSaisie.juste:
@@ -154,7 +168,9 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
       case EvenementSaisie.ignore:
         break;
     }
-    setState(() => _champ.clear());
+    setState(() {
+      if (!_phrase) _champ.clear();
+    });
     if (_saisie.phase != PhaseSaisie.termine) _donnerFocus();
   }
 
@@ -512,7 +528,10 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
     return [
       ...entete,
       Text(
-        phase == PhaseSaisie.recopie
+        _phrase &&
+                (phase == PhaseSaisie.essai2 || phase == PhaseSaisie.recopie)
+            ? 'Corrige la faute dans ta phrase.'
+            : phase == PhaseSaisie.recopie
             ? 'Réécris-le juste'
             : (_decouverte ? 'Écris le mot de mémoire.' : _item.consigne),
         textAlign: TextAlign.center,

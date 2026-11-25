@@ -259,12 +259,44 @@ void main() {
       expect(a(2, moitie), ActiviteDictee.decouvrir);
       expect(a(2), ActiviteDictee.mots);
       expect(a(3), ActiviteDictee.verbes);
-      expect(a(4, moitie), ActiviteDictee.mots);
+      expect(a(4, moitie), ActiviteDictee.decouvrir);
       expect(a(5), ActiviteDictee.mots);
       expect(a(6), ActiviteDictee.verbes);
       expect(a(7), ActiviteDictee.bilan);
       expect(a(1), ActiviteDictee.mots);
       expect(activitesDisponibles(d), ActiviteDictee.values);
+    });
+
+    test('mots à découvrir : proposés chaque jour, jamais dictés avant', () {
+      final m = Memoire();
+      final cles = [for (final x in d.mots) cleMot('fr', x.mot)];
+      final vus = cles.take(12).toSet();
+      for (var j = 1; j <= 7; j++) {
+        expect(proposerActivite(jour(j), d, vus, m), ActiviteDictee.decouvrir);
+      }
+      for (final c in vus) {
+        m.enregistrer(c, c == cles[5] ? Resultat.rate : Resultat.premierCoup);
+      }
+      final items = composerSeance(
+        ActiviteDictee.mots,
+        d,
+        vus: vus,
+        memoire: m,
+      );
+      expect({for (final i in items) i.cle}, vus);
+      expect(items.first.cle, cles[5], reason: 'le moins sûr d\'abord');
+      // Rien d'appris : la dictée de mots demandée lance la découverte.
+      ActiviteDictee lancer(ActiviteDictee a, Set<String> v, Memoire mem) =>
+          activiteALancer(a, d, v, mem);
+      expect(
+        lancer(ActiviteDictee.mots, {}, Memoire()),
+        ActiviteDictee.decouvrir,
+      );
+      expect(lancer(ActiviteDictee.mots, vus, m), ActiviteDictee.mots);
+      expect(
+        lancer(ActiviteDictee.bilan, {}, Memoire()),
+        ActiviteDictee.bilan,
+      );
     });
 
     test('séances courtes : 24 mots et 18 formes sont découpés', () {
@@ -322,7 +354,7 @@ void main() {
         m.enregistrer(cleMot('fr', x.mot), Resultat.premierCoup);
       }
       m.enregistrer(cleMot('fr', 'des gens'), Resultat.rate);
-      final choix = choisirMots(d, [vieille], m);
+      final choix = choisirMots(d, [vieille], m, vus: {});
       expect(choix.length, 12);
       expect(choix.where((c) => c.ancien).length, kMaxAnciensMots);
       // « avec » est dans la liste de la semaine : pas compté comme ancien.
@@ -330,14 +362,14 @@ void main() {
         choix.where((c) => c.ancien).map((c) => c.mot.mot),
         isNot(contains('avec')),
       );
-      // Les 4 mots jamais travaillés d'abord.
-      expect(
-        choix.take(4).map((c) => c.mot.mot),
-        containsAll(d.mots.skip(20).take(3).map((x) => x.mot)),
-      );
+      // Le mot raté d'abord, aucun mot jamais vu.
+      expect(choix.first.mot.mot, 'des gens');
+      for (final c in choix) {
+        expect(m.etat(c.cle), isNotNull);
+      }
       final anglaise = DicteeModel(langue: 'en', mots: vieille.mots);
       expect(
-        choisirMots(anglaise, [vieille], m).where((c) => c.ancien),
+        choisirMots(anglaise, [vieille], m, vus: {}).where((c) => c.ancien),
         isEmpty,
       );
     });

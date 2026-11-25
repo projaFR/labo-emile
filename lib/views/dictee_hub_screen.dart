@@ -47,7 +47,9 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
             : '$reste mot${reste > 1 ? 's' : ''} à découvrir '
                   '($kTailleSeanceMots à la fois)';
       case ActiviteDictee.mots:
-        return 'Entendre puis écrire, les moins sûrs d\'abord';
+        return motsAppris(d, vus, m).isEmpty
+            ? 'Commence par découvrir les mots'
+            : 'Les mots appris, les moins sûrs d\'abord';
       case ActiviteDictee.verbes:
         final formes = formesDe(d);
         final jamais = formes

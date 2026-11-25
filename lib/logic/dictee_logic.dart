@@ -147,12 +147,21 @@ class MotChoisi {
   String get cle => cleMot(langue, mot.mot);
 }
 
-/// Dictée de mots : les mots de la semaine les moins sûrs d'abord, puis
-/// quelques mots dus des semaines passées (même langue).
+/// Mots de la feuille déjà appris : découverts, ou déjà suivis en mémoire.
+List<MotDictee> motsAppris(DicteeModel d, Set<String> vus, Memoire memoire) => [
+  for (final m in d.mots)
+    if (vus.contains(cleMot(d.langue, m.mot)) ||
+        memoire.etat(cleMot(d.langue, m.mot)) != null)
+      m,
+];
+
+/// Dictée de mots : les mots appris de la semaine, les moins sûrs d'abord, puis
+/// quelques mots dus des semaines passées (même langue). Jamais un mot jamais vu.
 List<MotChoisi> choisirMots(
   DicteeModel courante,
   Iterable<DicteeModel> autres,
   Memoire memoire, {
+  required Set<String> vus,
   int taille = kTailleSeanceMots,
 }) {
   final actuelles = {
@@ -176,7 +185,7 @@ List<MotChoisi> choisirMots(
       if (vues.add(c.cle)) c,
   ].take(kMaxAnciensMots).toList();
   final semaine = _faiblesDabord(
-    courante.mots,
+    motsAppris(courante, vus, memoire),
     (m) => cleMot(courante.langue, m.mot),
     memoire,
   ).take(taille - anciens.length);
@@ -234,19 +243,14 @@ ActiviteDictee proposerActivite(
   Set<String> vus,
   Memoire memoire,
 ) {
-  final reste = motsNonDecouverts(d, vus).length;
-  // Rien n'a encore été découvert : on commence par là, quel que soit le jour.
-  if (reste > 0 && reste == motsNonDecouverts(d, const {}).length) {
-    return ActiviteDictee.decouvrir;
-  }
+  // Tant qu'il reste des mots à découvrir, on commence par là, quel que soit
+  // le jour (les autres activités restent accessibles).
+  if (motsNonDecouverts(d, vus).isNotEmpty) return ActiviteDictee.decouvrir;
   final formesNeuves = formesDe(
     d,
   ).any((f) => memoire.etat(cleForme(d.langue, f.forme)) == null);
   switch (date.weekday) {
-    case DateTime.tuesday:
-      return reste > 0 ? ActiviteDictee.decouvrir : ActiviteDictee.mots;
     case DateTime.wednesday:
-      if (reste > 0) return ActiviteDictee.decouvrir;
       return formesDe(d).isNotEmpty
           ? ActiviteDictee.verbes
           : ActiviteDictee.mots;
@@ -257,10 +261,21 @@ ActiviteDictee proposerActivite(
           ? ActiviteDictee.bilan
           : ActiviteDictee.mots;
     default:
-      // Lundi, jeudi, vendredi.
+      // Lundi, mardi, jeudi, vendredi.
       return ActiviteDictee.mots;
   }
 }
+
+/// Activité réellement lancée : une dictée de mots demandée avant d'avoir
+/// appris un seul mot de la feuille commence par la découverte.
+ActiviteDictee activiteALancer(
+  ActiviteDictee demandee,
+  DicteeModel d,
+  Set<String> vus,
+  Memoire memoire,
+) => demandee == ActiviteDictee.mots && motsAppris(d, vus, memoire).isEmpty
+    ? ActiviteDictee.decouvrir
+    : demandee;
 
 /// La dictée de la semaine : la plus récemment ajoutée (à égalité, la
 /// dernière de la liste). null s'il n'y en a pas.
@@ -465,7 +480,7 @@ List<ItemDictee> composerSeance(
       itemMot(MotChoisi(m, d.langue)),
   ],
   ActiviteDictee.mots => [
-    for (final c in choisirMots(d, autres, memoire)) itemMot(c),
+    for (final c in choisirMots(d, autres, memoire, vus: vus)) itemMot(c),
   ],
   ActiviteDictee.verbes => [
     for (final f in choisirFormes(d, memoire)) itemForme(d.langue, f),
