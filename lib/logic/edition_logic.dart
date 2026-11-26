@@ -18,7 +18,8 @@ const String kCleCorrections = 'corrections_questions_v1';
 
 /// Une ancienne clé de question a changé.
 class Correction {
-  /// Nouvelle clé ; vide si le parent a choisi de repartir à zéro.
+  /// Nouvelle clé ; vide si le parent a choisi de repartir à zéro ; égale à
+  /// l'ancienne si la correction est annulée (une question la porte de nouveau).
   final String vers;
 
   /// Horodatage ISO-8601 UTC : le plus récent gagne.
@@ -58,11 +59,31 @@ Map<String, Correction> fusionnerCorrections(
   Map<String, Correction> b,
 ) {
   final res = Map<String, Correction>.from(a);
+  final suites = <String, Correction>{};
   for (final e in b.entries) {
     final present = res[e.key];
-    if (present == null || e.value.le.compareTo(present.le) > 0) {
+    if (present == null) {
       res[e.key] = e.value;
+      continue;
     }
+    final recente = e.value.le.compareTo(present.le) > 0;
+    final garde = recente ? e.value : present;
+    final perdue = recente ? present : e.value;
+    res[e.key] = garde;
+    // Deux appareils ont corrigé A, l'un en B, l'autre en C : la version
+    // gardée (C) reprend aussi ce qui a été fait sous B.
+    if (garde.vers.isNotEmpty &&
+        perdue.vers.isNotEmpty &&
+        garde.vers != perdue.vers &&
+        garde.vers != e.key &&
+        perdue.vers != e.key &&
+        !a.containsKey(perdue.vers) &&
+        !b.containsKey(perdue.vers)) {
+      suites[perdue.vers] = Correction(garde.vers, garde.le);
+    }
+  }
+  for (final e in suites.entries) {
+    res.putIfAbsent(e.key, () => e.value);
   }
   return res;
 }
@@ -318,9 +339,20 @@ LeconImportee validerModification(
           );
         }
       }
-      // Un texte repris d'une autre question elle-même changée mélangerait
-      // les deux progressions.
-      if (origines[t]![i] == null) continue;
+      // Un texte repris d'une autre question, elle-même changée ou supprimée,
+      // mélangerait les deux progressions.
+      final origine = origines[t]![i];
+      if (origine == null) continue;
+      for (var k = 0; k < avantTextes.length; k++) {
+        if (k != origine &&
+            avantTextes[k] == textes[i] &&
+            !origines[t]!.contains(k)) {
+          refuser(
+            '${nomQuestion(t, i)} reprend le texte d\'une question supprimée : '
+            'enregistre en deux fois.',
+          );
+        }
+      }
       for (var j = 0; j < textes.length; j++) {
         final o = origines[t]![j];
         if (i != j &&

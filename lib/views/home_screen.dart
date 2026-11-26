@@ -186,8 +186,15 @@ class _HomeScreenState extends State<HomeScreen> {
   List<bool> _etoilesDe(String titre) =>
       _lessonsRewards[titre] ?? [false, false, false];
 
+  SharedPreferences? _prefs;
+
   void _loadProgress() async {
     final prefs = await SharedPreferences.getInstance();
+    _prefs = prefs;
+    _chargerDepuis(prefs);
+  }
+
+  void _chargerDepuis(SharedPreferences prefs) {
     final deletedInitial =
         (prefs.getStringList('deleted_initial_lessons') ?? const []).toSet();
 
@@ -264,7 +271,14 @@ class _HomeScreenState extends State<HomeScreen> {
       });
     _lessonsRewards.clear();
     _motsVus.clear();
-    _loadProgress();
+    // Sans attente quand c'est possible : personne ne doit voir (ni
+    // enregistrer) des leçons à moitié relues.
+    final prefs = _prefs;
+    if (prefs == null) {
+      _loadProgress();
+    } else {
+      _chargerDepuis(prefs);
+    }
   }
 
   /// Après une restauration : repart des leçons de base et relit tout.
@@ -765,56 +779,49 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     if (res == null || !mounted) return null;
 
-    // La synchro a pu changer la leçon pendant la modification.
-    String contenu(LeconRef x) =>
-        '${x.matiere}\n${jsonEncode(x.lecon.toJson())}';
-    LeconRef? actuelle;
-    for (final x in _toutes) {
-      if (x.lecon.titre == titre) actuelle = x;
-    }
-    if (actuelle == null || contenu(actuelle) != contenu(r)) {
-      final garder = await _confirmerEcrasement(titre);
-      if (!garder || !mounted) return null;
-    }
-    final nouveau = res.importee.lecon.titre;
-    if (nouveau != titre &&
-        titreDejaPris(nouveau, [
-          for (final x in _toutes)
-            if (x.lecon.titre != titre) x.lecon.titre,
-        ])) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Une autre leçon porte déjà ce titre.'),
-          backgroundColor: LaboPalette.rouge,
-        ),
-      );
-      return null;
-    }
     return _enregistrerModification(r, res);
   }
 
-  Future<bool> _confirmerEcrasement(String titre) async {
-    final ok = await showDialog<bool>(
+  LeconRef? _trouverLecon(String titre) {
+    for (final x in _toutes) {
+      if (x.lecon.titre == titre) return x;
+    }
+    return null;
+  }
+
+  /// La synchro a changé la leçon pendant la correction : rien n'est
+  /// enregistré, on repart de la version à jour.
+  Future<LeconRef?> _repartirDeLaVersionAJour(String titre) async {
+    if (!mounted) return null;
+    final existe = _trouverLecon(titre) != null;
+    final rouvrir = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('La leçon a changé entre-temps'),
         content: Text(
-          '« $titre » a été modifiée ailleurs pendant ta correction. '
-          'Enregistrer ta version à la place ?',
+          existe
+              ? '« $titre » a été modifiée ailleurs pendant ta correction. '
+                    'Rien n\'a été enregistré : refais-la sur la version à '
+                    'jour.'
+              : '« $titre » a été renommée ou supprimée ailleurs pendant ta '
+                    'correction. Rien n\'a été enregistré.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('ABANDONNER'),
+            child: const Text('FERMER'),
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('ENREGISTRER'),
-          ),
+          if (existe)
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('ROUVRIR'),
+            ),
         ],
       ),
     );
-    return ok ?? false;
+    final actuelle = _trouverLecon(titre);
+    if (rouvrir != true || actuelle == null || !mounted) return null;
+    return _modifierLecon(actuelle);
   }
 
   /// Remplace la leçon [ancienne] par sa version modifiée : tout ce qui dépend
@@ -842,7 +849,26 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     final le = DateTime.now().toUtc().toIso8601String();
 
+    var perimee = false;
+    var titrePris = false;
     await LaboSyncService().modifierLecons(() async {
+      // Vérifié ici : plus rien ne peut changer jusqu'à l'enregistrement.
+      final actuelle = _trouverLecon(ancienTitre);
+      if (!mounted ||
+          actuelle == null ||
+          actuelle.matiere != ancienne.matiere ||
+          jsonEncode(actuelle.lecon.toJson()) != jsonEncode(avant.toJson())) {
+        perimee = true;
+        return;
+      }
+      if (renommee &&
+          titreDejaPris(titre, [
+            for (final x in _toutes)
+              if (x.lecon.titre != ancienTitre) x.lecon.titre,
+          ])) {
+        titrePris = true;
+        return;
+      }
       setState(() {
         _cacheQuestions = null;
         var place = false;
@@ -885,13 +911,14 @@ class _HomeScreenState extends State<HomeScreen> {
         });
         await prefs.setString(kCleRenommages, ecrireRenommages(renommages));
       }
-      if (changements.isNotEmpty) {
-        final corrections = lireCorrections(prefs.getString(kCleCorrections));
-        for (final (de, vers) in changements) {
-          corrections[de] = Correction(vers, le);
-        }
-        await prefs.setString(kCleCorrections, ecrireCorrections(corrections));
-      }
+      final anciennesCles = clesDesLecons([avant]);
+      await _noterCorrections(
+        prefs,
+        // Une question qui prend une clé annule son ancienne correction.
+        clesDesLecons([apres]).difference(anciennesCles),
+        changements,
+        le,
+      );
       await _noterBaseRetiree(prefs, ancienTitre);
       if (renommee) await _deplacerClesDuTitre(prefs, ancienTitre, titre);
 
@@ -914,6 +941,16 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     });
     if (!mounted) return null;
+    if (perimee) return _repartirDeLaVersionAJour(ancienTitre);
+    if (titrePris) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Une autre leçon porte déjà ce titre.'),
+          backgroundColor: LaboPalette.rouge,
+        ),
+      );
+      return null;
+    }
     setState(() => _cacheQuestions = null);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -962,6 +999,12 @@ class _HomeScreenState extends State<HomeScreen> {
   };
 
   void _surImport(String matiere, LessonModel newLesson) {
+    unawaited(
+      LaboSyncService().modifierLecons(() => _importer(matiere, newLesson)),
+    );
+  }
+
+  Future<void> _importer(String matiere, LessonModel newLesson) async {
     // Même titre sous une autre matière : l'ancien document de synchro doit
     // disparaître, sinon il reviendrait.
     final deplacees = [
@@ -989,32 +1032,57 @@ class _HomeScreenState extends State<HomeScreen> {
       if (newLesson.estDictee) _motsVus.putIfAbsent(newLesson.titre, () => {});
       _lessonsRewards.putIfAbsent(newLesson.titre, () => [false, false, false]);
     });
-    SharedPreferences.getInstance()
-        .then((prefs) async {
-          final titre = newLesson.titre;
-          if (!newLesson.estDictee) {
-            await prefs.setString('derniere_lecon_importee', titre);
-          }
-          await _noterBaseRetiree(prefs, titre);
-          await _annulerRenommage(prefs, titre);
-          _relireProgression(prefs, newLesson);
-        })
-        .then((_) => _saveCustomLessons())
-        .then((_) {
-          LaboSyncService().signalerChangementLocal(
-            matiereAjoutee: matiere,
-            titreAjoute: newLesson.titre,
-          );
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('✅ Leçon « ${newLesson.titre} » sauvegardée !'),
-                backgroundColor: LaboPalette.good,
-                duration: const Duration(seconds: 3),
-              ),
-            );
-          }
-        });
+    final prefs = await SharedPreferences.getInstance();
+    final titre = newLesson.titre;
+    if (!newLesson.estDictee) {
+      await prefs.setString('derniere_lecon_importee', titre);
+    }
+    await _noterBaseRetiree(prefs, titre);
+    await _annulerRenommage(prefs, titre);
+    await _noterCorrections(
+      prefs,
+      clesDesLecons([newLesson]),
+      const [],
+      DateTime.now().toUtc().toIso8601String(),
+    );
+    _relireProgression(prefs, newLesson);
+    await _saveCustomLessons();
+    LaboSyncService().signalerChangementLocal(
+      matiereAjoutee: matiere,
+      titreAjoute: titre,
+    );
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('✅ Leçon « $titre » sauvegardée !'),
+          backgroundColor: LaboPalette.good,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
+  }
+
+  /// Note les corrections de questions : celles des clés [reprises] par une
+  /// question sont annulées, puis les [changements] sont ajoutés.
+  Future<void> _noterCorrections(
+    SharedPreferences prefs,
+    Set<String> reprises,
+    List<(String, String)> changements,
+    String le,
+  ) async {
+    final corrections = lireCorrections(prefs.getString(kCleCorrections));
+    var change = changements.isNotEmpty;
+    for (final cle in reprises) {
+      if (!corrections.containsKey(cle)) continue;
+      corrections[cle] = Correction(cle, le);
+      change = true;
+    }
+    for (final (de, vers) in changements) {
+      corrections[de] = Correction(vers, le);
+    }
+    if (change) {
+      await prefs.setString(kCleCorrections, ecrireCorrections(corrections));
+    }
   }
 
   /// Une leçon de base renommée, remplacée ou supprimée ne doit pas revenir.
@@ -1119,6 +1187,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _supprimerLecon(String titre) {
     Navigator.pop(context); // ferme l'Espace Parent
+    unawaited(LaboSyncService().modifierLecons(() => _retirer(titre)));
+  }
+
+  Future<void> _retirer(String titre) async {
     final aSupprimerSync = <(String, String)>[];
     for (final m in _database.keys) {
       for (final l in _database[m]!) {
@@ -1138,16 +1210,14 @@ class _HomeScreenState extends State<HomeScreen> {
         _matiereFiltre = null;
       }
     });
-    Future(() async {
-      if (_initialTitles.contains(titre)) {
-        await _noterBaseRetiree(await SharedPreferences.getInstance(), titre);
-        LaboSyncService().signalerChangementLocal();
-      }
-      await _saveCustomLessons();
-      for (final p in aSupprimerSync) {
-        LaboSyncService().signalerSuppressionLecon(p.$1, p.$2);
-      }
-    });
+    if (_initialTitles.contains(titre)) {
+      await _noterBaseRetiree(await SharedPreferences.getInstance(), titre);
+      LaboSyncService().signalerChangementLocal();
+    }
+    await _saveCustomLessons();
+    for (final p in aSupprimerSync) {
+      LaboSyncService().signalerSuppressionLecon(p.$1, p.$2);
+    }
   }
 
   // ── Espace Parent ────────────────────────────────────────────────────────

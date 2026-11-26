@@ -65,19 +65,54 @@ class LaboSyncService extends ChangeNotifier {
   /// Compte les modifications de leçons : une synchro commencée avant ne doit
   /// pas réécrire ce qu'elle avait lu.
   int _generation = 0;
-  Future<void> _verrou = Future.value();
 
-  /// Enregistre une modification de leçon à l'abri de la synchro : elle attend
-  /// la fin de [action], et une synchro déjà en route recommence.
-  Future<void> modifierLecons(Future<void> Function() action) async {
-    _generation++;
-    final fin = Completer<void>();
-    _verrou = fin.future;
+  /// Non nul tant que quelqu'un lit et réécrit les données locales.
+  Completer<void>? _occupe;
+
+  /// Un seul à la fois : la synchro (hors attentes du réseau) ou une
+  /// modification de leçon.
+  Future<void> _exclusif(Future<void> Function() action) async {
+    while (_occupe != null) {
+      await _occupe!.future;
+    }
+    final fin = _occupe = Completer<void>();
     try {
       await action();
     } finally {
+      _occupe = null;
       fin.complete();
     }
+  }
+
+  /// Enregistre une modification de leçon à l'abri de la synchro : jamais
+  /// pendant qu'elle écrit, et une synchro déjà en route recommence.
+  Future<void> modifierLecons(Future<void> Function() action) =>
+      _exclusif(() {
+        _generation++;
+        return action();
+      });
+
+  /// Les données locales viennent d'être réécrites : l'écran les relit tout de
+  /// suite, avant que quoi que ce soit d'autre puisse les enregistrer.
+  void _signalerEcritureLocale() {
+    _revisionLocale++;
+    notifyListeners();
+  }
+
+  /// Synchro avec un client donné (tests : faux Firestore).
+  @visibleForTesting
+  Future<void> synchroniserAvec(LaboFirestoreClient client) async {
+    do {
+      _relancer = false;
+      await _executerSynchro(client);
+    } while (_relancer);
+  }
+
+  /// Les tests changent de zone d'un cas à l'autre.
+  @visibleForTesting
+  void viderFilesPourTest() {
+    _metaQueue = Future.value();
+    _occupe = null;
   }
 
   EtatSyncLabo get etat => _etat;
@@ -438,7 +473,6 @@ class LaboSyncService extends ChangeNotifier {
 
   Future<bool> synchroniserMaintenant() async {
     await initialiser();
-    await _verrou;
     await _metaQueue;
     final cfg = _auth.config;
     if (cfg == null) return false;
@@ -458,14 +492,9 @@ class LaboSyncService extends ChangeNotifier {
         jetonValide: _auth.obtenirJetonValide,
         client: _httpClient,
       );
-      final modifie = await _executerSynchro(client);
-      if (modifie) {
-        _revisionLocale++;
-      }
+      await _executerSynchro(client);
       final now = DateTime.now().toUtc().toIso8601String();
-      final meta = await _lireMeta();
-      meta.derniereSyncLe = now;
-      await _ecrireMeta(meta);
+      await _majMeta((m) => m.derniereSyncLe = now);
       _derniereSyncLe = now;
       _etat = EtatSyncLabo.aJour;
       _erreur = null;
@@ -488,22 +517,43 @@ class LaboSyncService extends ChangeNotifier {
     return succes;
   }
 
-  Future<bool> _executerSynchro(LaboFirestoreClient client) async {
+  /// Les attentes du réseau se font hors de [_exclusif] ; tout ce qui lit puis
+  /// réécrit les données locales se fait dedans.
+  Future<void> _executerSynchro(LaboFirestoreClient client) async {
     final prefs = await SharedPreferences.getInstance();
-    final generation = _generation;
 
     // 1. Synchronisation des leçons (`labo_lecons`).
     final docsLecons = await client.listerCollection('labo_lecons');
-    // Lu après le réseau, pour partir de l'état le plus récent.
-    await _metaQueue;
-    var leconsLues = prefs.getString('custom_lessons');
-    final meta = await _lireMeta(prefs);
-    final localesCustom = _lireCustomLessons(prefs);
     final distantes = <String, LeconSyncDistante>{};
     for (final e in docsLecons.entries) {
       final parsed = LeconSyncDistante.tryFromFirestoreFields(e.key, e.value);
       if (parsed != null) distantes[e.key] = parsed;
     }
+
+    final titresBase = {
+      for (final liste in InitialDatabase.data.values)
+        for (final l in liste) l.titre,
+    };
+    var generation = 0;
+    String? leconsLues;
+    late ResultatFusionLecons resLecons;
+    await _exclusif(() async {
+      await _metaQueue;
+      generation = _generation;
+      leconsLues = prefs.getString('custom_lessons');
+      final meta = await _lireMeta(prefs);
+      // Une leçon de base remplacée (donc notée supprimée) se synchronise
+      // comme les autres.
+      final baseSupprimees =
+          (prefs.getStringList('deleted_initial_lessons') ?? const []).toSet();
+      resLecons = fusionnerLecons(
+        localesCustom: _lireCustomLessons(prefs),
+        distantes: distantes,
+        suppressionsLocales: meta.suppressionsLocales,
+        titresBase: titresBase.difference(baseSupprimees),
+        modifsLocales: meta.modifsLocales,
+      );
+    });
 
     // Vrai si les leçons ont changé ici depuis leur lecture : on n'écrit alors
     // plus rien d'après cette lecture, et la synchro recommence.
@@ -515,80 +565,69 @@ class LaboSyncService extends ChangeNotifier {
       return p;
     }
 
-    final titresBase = {
-      for (final liste in InitialDatabase.data.values)
-        for (final l in liste) l.titre,
-    };
-    // Une leçon de base remplacée (donc notée supprimée) se synchronise comme
-    // les autres.
-    final baseSupprimees =
-        (prefs.getStringList('deleted_initial_lessons') ?? const []).toSet();
-
-    final resLecons = fusionnerLecons(
-      localesCustom: localesCustom,
-      distantes: distantes,
-      suppressionsLocales: meta.suppressionsLocales,
-      titresBase: titresBase.difference(baseSupprimees),
-      modifsLocales: meta.modifsLocales,
-    );
-
     for (final item in resLecons.aEnvoyer) {
-      if (perimee()) return false;
+      if (perimee()) return;
       await client.ecrireDocument(
         'labo_lecons/${item.id}',
         item.toFirestoreFields(),
       );
     }
 
-    await _metaQueue;
-    if (perimee()) return false;
-    final metaLecons = await _lireMeta(prefs);
-    for (final item in resLecons.aEnvoyer) {
-      metaLecons.modifsLocales.remove(item.id);
-    }
-    metaLecons.suppressionsLocales = resLecons.suppressionsRestantes;
-    await _ecrireMeta(metaLecons, prefs);
-    if (resLecons.modifieLocalement) {
-      await _ecrireCustomLessons(prefs, resLecons.localesFusionnees);
-      leconsLues = prefs.getString('custom_lessons');
-    }
+    var abandon = false;
+    await _exclusif(() async {
+      await _metaQueue;
+      if (perimee()) {
+        abandon = true;
+        return;
+      }
+      await _majMeta((m) {
+        for (final item in resLecons.aEnvoyer) {
+          m.modifsLocales.remove(item.id);
+        }
+        m.suppressionsLocales = resLecons.suppressionsRestantes;
+      });
+      if (resLecons.modifieLocalement) {
+        await _ecrireCustomLessons(prefs, resLecons.localesFusionnees);
+        leconsLues = prefs.getString('custom_lessons');
+        _signalerEcritureLocale();
+      }
+    });
+    if (abandon) return;
 
     // 2. Synchronisation de la progression (`labo_progression/emile`).
     final docProg = await client.lireDocument('labo_progression/emile');
-    await MemoireService().charger();
-    await _metaQueue;
-    if (perimee()) return resLecons.modifieLocalement;
-    // Métadonnées relues au cas où l'utilisateur aurait modifié entre-temps.
-    final metaFraiche = await _lireMeta(prefs);
-    final progLocale = _construireProgressionLocale(prefs, metaFraiche);
-    final progDistante = ProgressionSync.tryFromJsonString(
-      docProg?['json'] as String?,
-    );
-
-    final lecons = [
-      for (final liste in resLecons.localesFusionnees.values) ...liste,
-    ];
-    final resProg = fusionnerProgression(
-      progLocale,
-      progDistante,
-      titresLecons: {for (final l in lecons) l.titre},
-      titresBase: titresBase,
-      lecons: lecons,
-      leconsBase: [for (final liste in InitialDatabase.data.values) ...liste],
-    );
-    if (resProg.modifieLocalement) {
-      await _appliquerProgressionLocale(prefs, resProg.fusionnee, metaFraiche);
-      await _ecrireMeta(metaFraiche, prefs);
-    }
-    if (resProg.doitEnvoyer) {
-      final now = DateTime.now().toUtc().toIso8601String();
-      await client.ecrireDocument('labo_progression/emile', {
-        'json': resProg.fusionnee.toJsonString(),
-        'modifieLe': now,
-      });
-    }
-
-    return resLecons.modifieLocalement || resProg.modifieLocalement;
+    ResultatFusionProgression? resProg;
+    await _exclusif(() async {
+      await MemoireService().charger();
+      await _metaQueue;
+      if (perimee()) return;
+      final meta = await _lireMeta(prefs);
+      final lecons = [
+        for (final liste in resLecons.localesFusionnees.values) ...liste,
+      ];
+      final res = resProg = fusionnerProgression(
+        _construireProgressionLocale(prefs, meta),
+        ProgressionSync.tryFromJsonString(docProg?['json'] as String?),
+        titresLecons: {for (final l in lecons) l.titre},
+        titresBase: titresBase,
+        lecons: lecons,
+        leconsBase: [for (final liste in InitialDatabase.data.values) ...liste],
+      );
+      if (res.modifieLocalement) {
+        await _appliquerProgressionLocale(prefs, res.fusionnee, meta);
+        await _majMeta((m) {
+          m.diamantsModifieLe = meta.diamantsModifieLe;
+          m.resetLe = meta.resetLe;
+        });
+        _signalerEcritureLocale();
+      }
+    });
+    final res = resProg;
+    if (res == null || !res.doitEnvoyer || perimee()) return;
+    await client.ecrireDocument('labo_progression/emile', {
+      'json': res.fusionnee.toJsonString(),
+      'modifieLe': DateTime.now().toUtc().toIso8601String(),
+    });
   }
 
   Map<String, List<LessonModel>> _lireCustomLessons(SharedPreferences prefs) {
@@ -748,6 +787,14 @@ class LaboSyncService extends ChangeNotifier {
       meta.resetLe = p.resetLe;
     }
   }
+
+  /// Modifie les métadonnées à leur tour dans la file.
+  Future<void> _majMeta(void Function(_MetaSync) changer) =>
+      _metaQueue = _metaQueue.then((_) async {
+        final meta = await _lireMeta();
+        changer(meta);
+        await _ecrireMeta(meta);
+      });
 
   Future<_MetaSync> _lireMeta([SharedPreferences? p]) async {
     final prefs = p ?? await SharedPreferences.getInstance();

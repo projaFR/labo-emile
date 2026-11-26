@@ -244,6 +244,25 @@ void main() {
       expect(refus(identiques), contains('même texte'));
       final echange = _json(_lecon(astuces: ['Le genou', 'Le hibou']));
       expect(refus(echange), contains('en deux fois'));
+      // Supprimer une question et donner son texte à une autre.
+      final avant = _lecon();
+      expect(
+        () => validerModification(
+          _json(_lecon(astuces: ['Le hibou'])),
+          avant,
+          {
+            ..._memesRangs(avant),
+            TypeQuestion.astuce: [1],
+          },
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('question supprimée'),
+          ),
+        ),
+      );
       // Doublon déjà là à l'import : il ne bloque pas.
       final doublon = _lecon(astuces: ['A', 'A']);
       expect(refus(_json(doublon), doublon), isNull);
@@ -317,6 +336,23 @@ void main() {
       expect(deplacementsSelon(retour, {'a'}), [('b', 'a')]);
       // Leçon disparue : aucun aller-retour.
       expect(deplacementsSelon(retour, {}), [('b', 'a')]);
+    });
+
+    test('deux appareils : A en B ici, A en C là-bas', () {
+      final f = fusionnerCorrections(
+        const {'a': Correction('b', '2026-11-25T10:00:00.000Z')},
+        const {'a': Correction('c', '2026-11-25T11:00:00.000Z')},
+      );
+      expect(f['a']!.vers, 'c');
+      expect(f['b']!.vers, 'c');
+      expect(deplacementsSelon(f, {'c'}), [('a', 'c'), ('b', 'c')]);
+      // Une correction annulée n'entraîne rien.
+      final annulee = fusionnerCorrections(
+        const {'a': Correction('b', '2026-11-25T10:00:00.000Z')},
+        const {'a': Correction('a', '2026-11-25T11:00:00.000Z')},
+      );
+      expect(annulee.keys, ['a']);
+      expect(deplacementsSelon(annulee, {}), isEmpty);
     });
 
     test('leçon de base corrigée : l\'ancienne clé est suivie', () {
