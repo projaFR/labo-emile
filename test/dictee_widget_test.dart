@@ -194,10 +194,10 @@ void main() {
     await tester.tap(find.text('Toutes les activités'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('activite_bilan')), findsOneWidget);
-    // Aucun mot appris : la dictée de mots commence par la découverte.
+    // Aucun mot découvert : la dictée de mots reste une dictée.
     await tester.tap(find.byKey(const Key('activite_mots')));
     await tester.pumpAndSettle();
-    expect(find.text('Découvrir les mots'), findsOneWidget);
+    expect(find.textContaining('24 mots et 3 formes'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('activite_bilan')));

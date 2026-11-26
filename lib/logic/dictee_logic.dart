@@ -7,10 +7,16 @@
 /// par le parent est un nouveau mot.
 library;
 
+import 'dart:math';
+
 import '../models/lesson_model.dart';
 import 'accueil_logic.dart';
 import 'correction_logic.dart';
+import 'dictee_calendrier.dart';
 import 'memoire.dart';
+
+export 'dictee_calendrier.dart';
+export 'dictee_couverture.dart';
 
 /// Mots des semaines passées glissés au plus dans une dictée de mots.
 const int kMaxAnciensMots = 3;
@@ -36,7 +42,16 @@ class FormeVerbe {
   /// Courte phrase contenant la forme (peut être vide).
   final String phrase;
 
-  const FormeVerbe(this.verbe, this.personne, this.forme, this.phrase);
+  /// Phrase à sujet nom : le pronom qui le remplace, s'il est connu.
+  final String pronomSujet;
+
+  const FormeVerbe(
+    this.verbe,
+    this.personne,
+    this.forme,
+    this.phrase, {
+    this.pronomSujet = '',
+  });
 }
 
 /// Toutes les formes remplies des verbes de la dictée.
@@ -124,22 +139,13 @@ class MotChoisi {
   String get cle => cleMot(langue, mot.mot);
 }
 
-/// Mots de la feuille déjà appris : découverts, ou déjà suivis en mémoire.
-List<MotDictee> motsAppris(DicteeModel d, Set<String> vus, Memoire memoire) => [
-  for (final m in d.mots)
-    if (vus.contains(cleMot(d.langue, m.mot)) ||
-        memoire.etat(cleMot(d.langue, m.mot)) != null)
-      m,
-];
-
-/// Dictée de mots : tous les mots appris de la semaine, même les plus sûrs, puis
-/// quelques mots dus des semaines passées (même langue). Jamais un mot jamais vu.
+/// Dictée de mots : tous les mots de la feuille, découverts ou non, puis
+/// quelques mots dus des semaines passées (même langue).
 List<MotChoisi> choisirMots(
   DicteeModel courante,
   Iterable<DicteeModel> autres,
-  Memoire memoire, {
-  required Set<String> vus,
-}) {
+  Memoire memoire,
+) {
   final actuelles = {
     for (final m in courante.mots) cleMot(courante.langue, m.mot),
   };
@@ -161,16 +167,112 @@ List<MotChoisi> choisirMots(
       if (vues.add(c.cle)) c,
   ].take(kMaxAnciensMots).toList();
   final semaine = _faiblesDabord(
-    motsAppris(courante, vus, memoire),
+    courante.mots,
     (m) => cleMot(courante.langue, m.mot),
     memoire,
   );
   return [for (final m in semaine) MotChoisi(m, courante.langue), ...anciens];
 }
 
-/// Verbes : toutes les formes, les moins sûres d'abord.
-List<FormeVerbe> choisirFormes(DicteeModel d, Memoire memoire) =>
-    _faiblesDabord(formesDe(d), (f) => cleForme(d.langue, f.forme), memoire);
+// ── Sujet nom (3e personne) ─────────────────────────────────────────────────
+
+const Set<String> _pronomsSujets = {
+  'je',
+  'tu',
+  'il',
+  'elle',
+  'on',
+  'nous',
+  'vous',
+  'ils',
+  'elles',
+};
+
+/// Le nom sujet de [phrase] : ce qui précède le verbe [verbe]. null s'il n'y a
+/// rien, ou si le sujet est un pronom.
+String? sujetNom(String phrase, String verbe) {
+  final pos = _positionMot(phrase, verbe);
+  if (pos <= 0) return null;
+  final sujet = phrase
+      .substring(0, pos)
+      .split(RegExp(r'[.,;:!?…]'))
+      .last
+      .trim()
+      .replaceFirst(
+        RegExp(r"(?:^|\s+)(?:ne|se|me|te|n['’]|s['’])$", caseSensitive: false),
+        '',
+      )
+      .trim();
+  if (sujet.isEmpty) return null;
+  final mots = sujet.toLowerCase().split(RegExp(r"[\s'’]+"));
+  return mots.any(_pronomsSujets.contains) || mots.first == 'j' ? null : sujet;
+}
+
+/// La phrase à sujet nom du verbe [v] à la personne [personne] (2 : il, 5 :
+/// ils), ou null (ancienne dictée, ou phrase sans la bonne forme).
+FormeVerbe? formeAvecNom(MotDictee v, int personne) {
+  if (personne != 2 && personne != 5) return null;
+  if (personne >= v.formes.length) return null;
+  final forme = v.formes[personne].trim();
+  if (forme.isEmpty) return null;
+  final verbe = decomposerForme(forme).verbe;
+  for (final p in v.phrasesNoms) {
+    if (sujetNom(p.phrase, verbe) != null) {
+      return FormeVerbe(v, personne, forme, p.phrase, pronomSujet: p.pronom);
+    }
+  }
+  return null;
+}
+
+/// Verbes en entier : toutes les formes. Pour il/elle et ils/elles, la moitié
+/// des phrases a un nom pour sujet (« admire » et « admirent » se prononcent
+/// pareil).
+List<FormeVerbe> choisirFormes(DicteeModel d, Memoire memoire, {Random? rng}) {
+  final depart = (rng ?? Random()).nextInt(2);
+  final verbes = [
+    for (final m in d.mots)
+      if (m.estVerbe) m,
+  ];
+  return [
+    for (final f in _faiblesDabord(
+      formesDe(d),
+      (f) => cleForme(d.langue, f.forme),
+      memoire,
+    ))
+      // Un verbe sur deux au singulier, les autres au pluriel.
+      (verbes.indexOf(f.verbe) + depart + (f.personne == 5 ? 1 : 0)).isEven
+          ? formeAvecNom(f.verbe, f.personne) ?? f
+          : f,
+  ];
+}
+
+/// Vrai si la forme a une phrase qui la contient.
+bool _aSaPhrase(FormeVerbe f) =>
+    f.phrase.isNotEmpty &&
+    _positionMot(f.phrase, decomposerForme(f.forme).verbe) >= 0;
+
+/// Soirs de dictée de mots : une forme au hasard par verbe, dans une phrase.
+List<FormeVerbe> formesDuSoir(DicteeModel d, {Random? rng}) {
+  final r = rng ?? Random();
+  final parVerbe = <MotDictee, List<FormeVerbe>>{};
+  for (final f in formesDe(d)) {
+    parVerbe.putIfAbsent(f.verbe, () => []).add(f);
+  }
+  final res = <FormeVerbe>[];
+  final cles = <String>{};
+  for (final formes in parVerbe.values) {
+    final avecPhrase = [
+      for (final f in formes)
+        if (_aSaPhrase(f) || formeAvecNom(f.verbe, f.personne) != null) f,
+    ];
+    final choix = avecPhrase.isEmpty ? formes : avecPhrase;
+    final f = choix[r.nextInt(choix.length)];
+    final nom = formeAvecNom(f.verbe, f.personne);
+    final retenue = nom != null && (!_aSaPhrase(f) || r.nextBool()) ? nom : f;
+    if (cles.add(cleForme(d.langue, retenue.forme))) res.add(retenue);
+  }
+  return res;
+}
 
 List<String> phrasesBilan(DicteeModel d) => [
   for (final p in d.phrases)
@@ -204,47 +306,29 @@ List<ActiviteDictee> activitesDisponibles(DicteeModel d) => [
   if (phrasesBilan(d).isNotEmpty) ActiviteDictee.bilan,
 ];
 
-/// Activité proposée aujourd'hui. Les autres restent toujours accessibles : un
-/// jour manqué ne bloque rien.
-ActiviteDictee proposerActivite(
-  DateTime date,
-  DicteeModel d,
-  Set<String> vus,
-  Memoire memoire,
-) {
-  // Tant qu'il reste des mots à découvrir, on commence par là, quel que soit
-  // le jour (les autres activités restent accessibles).
-  if (motsNonDecouverts(d, vus).isNotEmpty) return ActiviteDictee.decouvrir;
-  final formesNeuves = formesDe(
-    d,
-  ).any((f) => memoire.etat(cleForme(d.langue, f.forme)) == null);
-  switch (date.weekday) {
-    case DateTime.wednesday:
-      return formesDe(d).isNotEmpty
-          ? ActiviteDictee.verbes
-          : ActiviteDictee.mots;
-    case DateTime.saturday:
-      return formesNeuves ? ActiviteDictee.verbes : ActiviteDictee.mots;
-    case DateTime.sunday:
-      return phrasesBilan(d).isNotEmpty
-          ? ActiviteDictee.bilan
-          : ActiviteDictee.mots;
-    default:
-      // Lundi, mardi, jeudi, vendredi.
-      return ActiviteDictee.mots;
+/// Activité proposée aujourd'hui, d'après la date de la dictée bilan : premier
+/// soir découvrir, veille du bilan bilan blanc, entre les deux dictée de mots
+/// (dont deux soirs de verbes), après le bilan dictée de mots. Les autres
+/// restent toujours accessibles : un soir manqué ne bloque rien.
+ActiviteDictee proposerActivite(DateTime date, DicteeModel d, Set<String> vus) {
+  final reste = motsNonDecouverts(d, vus).length;
+  final bilan = dateDuBilan(d);
+  final avant = bilan == null ? null : ecartJours(date, bilan);
+  // La veille : bilan blanc, sauf si rien n'a encore été découvert.
+  if (avant == 1 &&
+      phrasesBilan(d).isNotEmpty &&
+      reste < motsNonDecouverts(d, const {}).length) {
+    return ActiviteDictee.bilan;
   }
+  if (reste > 0) return ActiviteDictee.decouvrir;
+  if (avant != null &&
+      avant > 1 &&
+      formesDe(d).isNotEmpty &&
+      estSoirVerbes(date, d)) {
+    return ActiviteDictee.verbes;
+  }
+  return ActiviteDictee.mots;
 }
-
-/// Activité réellement lancée : une dictée de mots demandée avant d'avoir
-/// appris un seul mot de la feuille commence par la découverte.
-ActiviteDictee activiteALancer(
-  ActiviteDictee demandee,
-  DicteeModel d,
-  Set<String> vus,
-  Memoire memoire,
-) => demandee == ActiviteDictee.mots && motsAppris(d, vus, memoire).isEmpty
-    ? ActiviteDictee.decouvrir
-    : demandee;
 
 /// La dictée de la semaine : la plus récemment ajoutée (à égalité, la
 /// dernière de la liste). null s'il n'y en a pas.
@@ -263,7 +347,7 @@ LeconRef? dicteeCourante(List<LeconRef> lecons) {
 
 // ── Questions d'une séance ──────────────────────────────────────────────────
 
-enum TypeItem { mot, forme, phrase }
+enum TypeItem { mot, forme, phrase, tableau }
 
 class ItemDictee {
   final TypeItem type;
@@ -287,6 +371,31 @@ class ItemDictee {
   /// Verbes : le pronom attendu (« tu », « j' »), vide s'il n'y en a pas.
   final String pronom;
 
+  /// Verbes : le nom sujet de la phrase (« Les gens »), vide avec un pronom.
+  final String sujet;
+
+  /// Verbes : le pronom qui remplace [sujet].
+  final String pronomSujet;
+
+  /// Verbes : la terminaison attendue (« ent »), vide si inconnue.
+  final String terminaison;
+
+  /// Verbes : les autres formes du même verbe (sans pronom).
+  final List<String> autresFormes;
+
+  /// Découverte : clé du mot marqué « découvert » une fois la question finie
+  /// (vide : aucun ; un verbe l'est après son tableau).
+  final String decouvre;
+
+  /// Tableau du présent : une question par personne.
+  final List<ItemDictee> lignes;
+
+  /// Tableau : verbe régulier en -er.
+  final bool regulierEr;
+
+  /// Verbes d'une dictée en français (indices sur le sujet).
+  final bool francais;
+
   const ItemDictee({
     required this.type,
     required this.cle,
@@ -298,7 +407,115 @@ class ItemDictee {
     required this.indice,
     this.ancien = false,
     this.pronom = '',
+    this.sujet = '',
+    this.pronomSujet = '',
+    this.terminaison = '',
+    this.autresFormes = const [],
+    this.decouvre = '',
+    this.lignes = const [],
+    this.regulierEr = false,
+    this.francais = false,
   });
+
+  /// La réponse avec son pronom (« tu admires »).
+  String get reponseEntiere => pronom.isEmpty
+      ? attendu
+      : (pronom.endsWith("'") || pronom.endsWith('’')
+            ? '$pronom$attendu'
+            : '$pronom $attendu');
+
+  /// Indice après la faute [saisi] : une erreur de terminaison fait chercher
+  /// le sujet.
+  String indicePour(String saisi) {
+    if (type != TypeItem.forme ||
+        !francais ||
+        (pronom.isEmpty && sujet.isEmpty)) {
+      return indice;
+    }
+    if (!_erreurDeTerminaison(saisieForme(this, saisi))) return indice;
+    final String qui;
+    if (sujet.isEmpty) {
+      qui = '« $pronom »';
+    } else {
+      qui = '${_sansMajuscule(sujet)} = $pronomSujet';
+    }
+    final fin = terminaison.isEmpty
+        ? '. Ce verbe s\'apprend par cœur.'
+        : ' → -$terminaison';
+    return 'Qui fait l\'action ? $qui$fin';
+  }
+
+  bool _erreurDeTerminaison(String saisi) {
+    final ecrit = normaliserSaisie(saisi).texte.split(RegExp(r"[ ']")).last;
+    final juste = normaliserSaisie(attendu).texte;
+    if (ecrit.isEmpty || ecrit == juste) return false;
+    // Une autre personne du même verbe (« admire » pour « admirent »).
+    if (autresFormes.any((f) => normaliserSaisie(f).texte == ecrit)) {
+      return true;
+    }
+    // Le début du verbe est juste, la fin non.
+    return terminaison.isNotEmpty &&
+        ecrit.startsWith(juste.substring(0, juste.length - terminaison.length));
+  }
+}
+
+final RegExp _debutNom = RegExp(
+  r"^(?:le|la|les|l['’]|un|une|des|mon|ma|mes|ton|ta|tes|son|sa|ses|notre|nos|votre|vos|leur|leurs|ce|cet|cette|ces)(?:\s|(?<=['’]))",
+  caseSensitive: false,
+);
+
+/// « Les gens » → « les gens » ; un prénom garde sa majuscule.
+String _sansMajuscule(String s) =>
+    _debutNom.hasMatch(s) ? s[0].toLowerCase() + s.substring(1) : s;
+
+/// Pronom qui remplace un nom sujet, quand la dictée ne le donne pas.
+String _pronomDuNom(String sujet, int personne) {
+  if (personne == 5) return 'ils/elles';
+  final premier = sujet.toLowerCase().split(RegExp(r'\s+')).first;
+  if (const {'la', 'une', 'ma', 'ta', 'sa', 'cette'}.contains(premier)) {
+    return 'elle';
+  }
+  if (const {'le', 'un', 'ce', 'cet'}.contains(premier)) return 'il';
+  return 'il/elle';
+}
+
+// ── Terminaisons ────────────────────────────────────────────────────────────
+
+const List<String> kTerminaisonsEr = ['e', 'es', 'e', 'ons', 'ez', 'ent'];
+
+/// Terminaisons possibles du présent, par personne (la plus longue d'abord).
+const List<List<String>> _terminaisons = [
+  ['ai', 'e', 's', 'x'],
+  ['es', 's', 'x'],
+  ['e', 't', 'd', 'a'],
+  ['ons'],
+  ['ez'],
+  ['ent', 'ont'],
+];
+
+/// Verbe en -er qui suit la règle « e, es, e, ons, ez, ent ».
+bool estRegulierEr(MotDictee v) {
+  final inf = v.mot.trim().toLowerCase().split(RegExp(r"[\s'’]+")).last;
+  if (!inf.endsWith('er') || inf == 'aller' || v.formes.isEmpty) return false;
+  for (final (i, f) in v.formes.indexed) {
+    if (i >= kNbPersonnes || f.trim().isEmpty) continue;
+    final verbe = decomposerForme(f).verbe.toLowerCase();
+    if (!verbe.endsWith(kTerminaisonsEr[i]) || verbe[0] != inf[0]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// Terminaison de [verbe] à la personne [personne], ou '' (« sommes »).
+String terminaisonForme(int personne, String verbe, {bool regulierEr = false}) {
+  if (personne < 0 || personne >= kNbPersonnes) return '';
+  final v = verbe.toLowerCase();
+  for (final t
+      in regulierEr ? [kTerminaisonsEr[personne]] : _terminaisons[personne]) {
+    if (v.length > t.length && v.endsWith(t)) return t;
+  }
+  return '';
 }
 
 String _avecPoint(String s) {
@@ -324,7 +541,7 @@ String _indiceMot(MotDictee m) {
   return '$base Regarde les lettres en rouge.';
 }
 
-ItemDictee itemMot(MotChoisi c) {
+ItemDictee itemMot(MotChoisi c, {String decouvre = ''}) {
   final m = c.mot;
   final mot = _avecPoint(m.mot);
   return ItemDictee(
@@ -339,6 +556,7 @@ ItemDictee itemMot(MotChoisi c) {
         : 'Écoute et écris.',
     indice: _indiceMot(m),
     ancien: c.ancien,
+    decouvre: decouvre,
   );
 }
 
@@ -387,7 +605,11 @@ ItemDictee itemForme(String langue, FormeVerbe f) {
     final p = d.pronom[0].toUpperCase() + d.pronom.substring(1);
     avant = p.endsWith("'") || p.endsWith('’') ? p : '$p ';
   }
-  final qui = d.pronom.isEmpty ? '' : ' avec « ${d.pronom} »';
+  final sujet = (f.personne == 2 || f.personne == 5) && pos >= 0
+      ? sujetNom(f.phrase, d.verbe)
+      : null;
+  final regulier = langue == 'fr' && estRegulierEr(f.verbe);
+  final qui = sujet != null || d.pronom.isEmpty ? '' : ' avec « ${d.pronom} »';
   return ItemDictee(
     type: TypeItem.forme,
     cle: cleForme(langue, f.forme),
@@ -396,6 +618,21 @@ ItemDictee itemForme(String langue, FormeVerbe f) {
     avant: avant,
     apres: apres,
     pronom: d.pronom,
+    sujet: sujet ?? '',
+    pronomSujet: sujet == null
+        ? ''
+        : (f.pronomSujet.isEmpty
+              ? _pronomDuNom(sujet, f.personne)
+              : f.pronomSujet),
+    terminaison: langue == 'fr'
+        ? terminaisonForme(f.personne, d.verbe, regulierEr: regulier)
+        : '',
+    autresFormes: [
+      for (final x in f.verbe.formes)
+        if (x.trim().isNotEmpty && x.trim() != f.forme)
+          decomposerForme(x).verbe,
+    ],
+    francais: langue == 'fr',
     consigne: 'Écris le verbe « ${f.verbe.mot} » au présent.',
     indice: 'Pense à la fin du verbe$qui. Regarde les lettres en rouge.',
   );
@@ -436,28 +673,68 @@ ItemDictee itemPhrase(String phrase) => ItemDictee(
   indice: 'Pense aux accords (pluriel, verbe). Regarde les endroits en rouge.',
 );
 
-/// Questions d'une séance : toute la feuille (l'ordre de passage est tiré au
-/// hasard au lancement).
+/// Tableau du présent d'un verbe (découverte).
+ItemDictee itemTableau(String langue, MotDictee verbe) {
+  final lignes = [
+    for (var i = 0; i < verbe.formes.length && i < kNbPersonnes; i++)
+      if (verbe.formes[i].trim().isNotEmpty)
+        itemForme(langue, FormeVerbe(verbe, i, verbe.formes[i].trim(), '')),
+  ];
+  return ItemDictee(
+    type: TypeItem.tableau,
+    cle: '',
+    attendu: verbe.mot,
+    aDire: [
+      _avecPoint(verbe.mot),
+      for (final l in lignes) _avecPoint(l.reponseEntiere),
+    ].join(' '),
+    consigne: 'Écris le verbe « ${verbe.mot} » au présent.',
+    indice: 'Regarde la fin de chaque verbe.',
+    decouvre: cleMot(langue, verbe.mot),
+    lignes: lignes,
+    regulierEr: langue == 'fr' && estRegulierEr(verbe),
+    francais: langue == 'fr',
+  );
+}
+
+/// Questions d'une séance (l'ordre de passage est tiré au hasard au
+/// lancement ; les tableaux de la découverte viennent après les mots).
 List<ItemDictee> composerSeance(
   ActiviteDictee activite,
   DicteeModel d, {
-  required Set<String> vus,
   required Memoire memoire,
   Iterable<DicteeModel> autres = const [],
-}) => switch (activite) {
-  ActiviteDictee.decouvrir => [
-    // Rien n'est encore « vu » ici : tous les mots, sans doublon.
-    for (final m in motsNonDecouverts(d, const {}))
-      itemMot(MotChoisi(m, d.langue)),
-  ],
-  ActiviteDictee.mots => [
-    for (final c in choisirMots(d, autres, memoire, vus: vus)) itemMot(c),
-  ],
-  ActiviteDictee.verbes => [
-    for (final f in choisirFormes(d, memoire)) itemForme(d.langue, f),
-  ],
-  ActiviteDictee.bilan => [for (final p in phrasesBilan(d)) itemPhrase(p)],
-};
+  Random? rng,
+}) {
+  switch (activite) {
+    case ActiviteDictee.decouvrir:
+      // Rien n'est encore « vu » ici : tous les mots, sans doublon.
+      final mots = motsNonDecouverts(d, const {});
+      bool aTableau(MotDictee m) =>
+          m.estVerbe && m.formes.any((f) => f.trim().isNotEmpty);
+      return [
+        for (final m in mots)
+          itemMot(
+            MotChoisi(m, d.langue),
+            decouvre: aTableau(m) ? '' : cleMot(d.langue, m.mot),
+          ),
+        for (final m in mots)
+          if (aTableau(m)) itemTableau(d.langue, m),
+      ];
+    case ActiviteDictee.mots:
+      return [
+        for (final c in choisirMots(d, autres, memoire)) itemMot(c),
+        for (final f in formesDuSoir(d, rng: rng)) itemForme(d.langue, f),
+      ];
+    case ActiviteDictee.verbes:
+      return [
+        for (final f in choisirFormes(d, memoire, rng: rng))
+          itemForme(d.langue, f),
+      ];
+    case ActiviteDictee.bilan:
+      return [for (final p in phrasesBilan(d)) itemPhrase(p)];
+  }
+}
 
 // ── Mémoire ─────────────────────────────────────────────────────────────────
 

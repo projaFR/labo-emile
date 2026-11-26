@@ -22,9 +22,9 @@ String _sansAccentsSync(String s) {
 
 /// Identifiant Firestore stable, lisible et sûr pour une leçon.
 String identifiantLeconSync(String matiere, String titre) {
-  final slug = _sansAccentsSync('$matiere-$titre'.toLowerCase())
-      .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
-      .replaceAll(RegExp(r'^-+|-+$'), '');
+  final slug = _sansAccentsSync(
+    '$matiere-$titre'.toLowerCase(),
+  ).replaceAll(RegExp(r'[^a-z0-9]+'), '-').replaceAll(RegExp(r'^-+|-+$'), '');
   var court = slug.length > 48 ? slug.substring(0, 48) : slug;
   court = court.replaceAll(RegExp(r'-+$'), '');
   if (court.isEmpty) court = 'lecon';
@@ -35,8 +35,41 @@ String identifiantLeconSync(String matiere, String titre) {
 }
 
 /// Version d'écriture des documents `labo_lecons`. Un document sans ce champ a
-/// été écrit par une appli 2.0.19 ou plus ancienne.
-const int kSchemaLeconSync = 2;
+/// été écrit par une appli 2.0.19 ou plus ancienne ; `2` : 2.0.20 à 2.0.25.
+const int kSchemaLeconSync = 3;
+
+/// Remet dans la dictée [distante], écrite par une appli 2.0.25 ou plus
+/// ancienne, les champs que cette appli ne connaît pas : la date du bilan (même
+/// dictée, reconnue à sa date d'ajout) et les phrases à sujet nom.
+LessonModel reprendreChampsDictee(LessonModel locale, LessonModel distante) {
+  final a = locale.dictee;
+  final b = distante.dictee;
+  if (a == null || b == null) return distante;
+  final noms = {
+    for (final m in a.mots)
+      if (m.phrasesNoms.isNotEmpty) m.mot: m.phrasesNoms,
+  };
+  return distante.copyWith(
+    dictee: b.copyWith(
+      dateBilan: b.dateBilan.isEmpty && a.ajoutee == b.ajoutee
+          ? a.dateBilan
+          : b.dateBilan,
+      mots: [
+        for (final m in b.mots)
+          m.phrasesNoms.isEmpty && noms.containsKey(m.mot)
+              ? MotDictee(
+                  mot: m.mot,
+                  categorie: m.categorie,
+                  contexte: m.contexte,
+                  formes: m.formes,
+                  phrasesFormes: m.phrasesFormes,
+                  phrasesNoms: noms[m.mot]!,
+                )
+              : m,
+      ],
+    ),
+  );
+}
 
 /// Représentation d'une leçon dans la collection Firestore `labo_lecons`.
 class LeconSyncDistante {
@@ -50,6 +83,10 @@ class LeconSyncDistante {
   /// connaît ni `code` ni `dictee` et les efface en renvoyant une leçon).
   final bool ancienFormat;
 
+  /// Vrai si le document lu a été écrit par une appli 2.0.25 ou plus
+  /// ancienne, qui efface la date du bilan et les phrases à sujet nom.
+  final bool avantCalendrier;
+
   const LeconSyncDistante({
     required this.id,
     required this.matiere,
@@ -57,6 +94,7 @@ class LeconSyncDistante {
     required this.modifieLe,
     this.supprimee = false,
     this.ancienFormat = false,
+    this.avantCalendrier = false,
   });
 
   Map<String, Object?> toFirestoreFields() => {
@@ -86,7 +124,8 @@ class LeconSyncDistante {
         ? fields['modifieLe'] as String
         : '';
     final supprimee = fields['supprimee'] == true;
-    final ancienFormat = fields['schema'] is! int;
+    final schema = fields['schema'];
+    final ancienFormat = schema is! int;
     if (supprimee) {
       return LeconSyncDistante(
         id: id,
@@ -112,6 +151,7 @@ class LeconSyncDistante {
         modifieLe: modifieLe,
         supprimee: false,
         ancienFormat: ancienFormat,
+        avantCalendrier: schema is! int || schema < 3,
       );
     } catch (_) {
       return null;
@@ -248,6 +288,31 @@ ResultatFusionLecons fusionnerLecons({
             id: d.id,
             matiere: matiere,
             lecon: reparee,
+            modifieLe: now,
+          ),
+        );
+        continue;
+      }
+    }
+
+    // Dictée réécrite par une appli 2.0.25 ou plus ancienne, qui gagne : ses
+    // changements sont gardés, les champs qu'elle ignore sont remis.
+    if (d.avantCalendrier &&
+        loc != null &&
+        !(modifLoc != null && modifLoc.compareTo(d.modifieLe) > 0)) {
+      final reprise = reprendreChampsDictee(loc.lecon, leconDist);
+      final json = jsonEncode(reprise.toJson());
+      if (json != jsonEncode(leconDist.toJson())) {
+        ajouterDansFusion(d.matiere, reprise);
+        if (d.matiere != loc.matiere ||
+            json != jsonEncode(loc.lecon.toJson())) {
+          modifieLocal = true;
+        }
+        aEnvoyer.add(
+          LeconSyncDistante(
+            id: d.id,
+            matiere: d.matiere,
+            lecon: reprise,
             modifieLe: now,
           ),
         );
@@ -403,8 +468,7 @@ class ProgressionSync {
       if (baseSuppr.isNotEmpty) 'leconsBaseSupprimees': baseSuppr,
       if (masquees.isNotEmpty) 'questionsMasquees': masquees,
       if (renommages.isNotEmpty) 'renommages': renommagesEnJson(renommages),
-      if (corrections.isNotEmpty)
-        'corrections': correctionsEnJson(corrections),
+      if (corrections.isNotEmpty) 'corrections': correctionsEnJson(corrections),
     });
   }
 
@@ -679,11 +743,8 @@ ResultatFusionProgression _choisirProgression(
   final diamants = locale.diamants >= distante.diamants
       ? locale.diamants
       : distante.diamants;
-  final modifieLe = _maxDateStr(
-        locale.diamantsModifieLe,
-        distante.diamantsModifieLe,
-      ) ??
-      '';
+  final modifieLe =
+      _maxDateStr(locale.diamantsModifieLe, distante.diamantsModifieLe) ?? '';
   final resetLe = _maxDateStr(resetLoc, resetDist);
 
   final etoiles = <String, List<bool>>{};
@@ -708,10 +769,7 @@ ResultatFusionProgression _choisirProgression(
 
   final seanceVus = <String, List<String>>{};
   for (final k in {...locale.seanceVus.keys, ...distante.seanceVus.keys}) {
-    final s = {
-      ...?locale.seanceVus[k],
-      ...?distante.seanceVus[k],
-    }.toList()
+    final s = {...?locale.seanceVus[k], ...?distante.seanceVus[k]}.toList()
       ..sort();
     seanceVus[k] = s;
   }
@@ -726,20 +784,18 @@ ResultatFusionProgression _choisirProgression(
   );
   final derniere =
       distante.diamantsModifieLe.compareTo(locale.diamantsModifieLe) > 0 &&
-              distante.derniereLeconImportee != null
-          ? distante.derniereLeconImportee
-          : (locale.derniereLeconImportee ?? distante.derniereLeconImportee);
+          distante.derniereLeconImportee != null
+      ? distante.derniereLeconImportee
+      : (locale.derniereLeconImportee ?? distante.derniereLeconImportee);
 
   final baseSuppr = {
     ...locale.leconsBaseSupprimees,
     ...distante.leconsBaseSupprimees,
-  }.toList()
-    ..sort();
+  }.toList()..sort();
   final masquees = {
     ...locale.questionsMasquees,
     ...distante.questionsMasquees,
-  }.toList()
-    ..sort();
+  }.toList()..sort();
 
   final fusionnee = ProgressionSync(
     diamants: diamants,

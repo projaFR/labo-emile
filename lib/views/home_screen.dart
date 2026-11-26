@@ -133,11 +133,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
     BadgeLecon? nouveauBadge;
     for (final r in _toutes) {
-      final b = badgePourLecon(
-        r,
-        _etoilesDe(r.lecon.titre),
-        memoire: _memoire,
-      );
+      final b = badgePourLecon(r, _etoilesDe(r.lecon.titre), memoire: _memoire);
       final prev = _rangsBadgesConnus[r.lecon.titre] ?? 0;
       if (b.niveau.rang > prev) {
         _rangsBadgesConnus[r.lecon.titre] = b.niveau.rang;
@@ -357,7 +353,9 @@ class _HomeScreenState extends State<HomeScreen> {
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text("⭐ Étoile débloquée pour « $lessonTitle » ! (+5 💎)"),
+              content: Text(
+                "⭐ Étoile débloquée pour « $lessonTitle » ! (+5 💎)",
+              ),
               backgroundColor: LaboPalette.warn,
               duration: const Duration(seconds: 3),
             ),
@@ -610,25 +608,25 @@ class _HomeScreenState extends State<HomeScreen> {
 
                 return r.lecon.estDictee
                     ? DicteeHubScreen(
-                    key: ObjectKey(r.lecon),
-                    onModifier: modifier,
-                    lecon: r,
-                    etoiles: () => _etoilesDe(r.lecon.titre),
-                    memoire: () => _memoire,
-                    vus: () => _motsVus[r.lecon.titre] ?? const {},
-                    lancer: (a) => _lancerDictee(r, a),
-                    horloge: widget.horloge,
-                  )
-                : LeconHubScreen(
-                    key: ObjectKey(r.lecon),
-                    onModifier: modifier,
-                    lecon: r,
-                    etoiles: () => _etoilesDe(r.lecon.titre),
-                    maitrise: () => maitriseLecon(_memoire, r.lecon),
-                    nbARevoir: () => nbARevoirLecon(_memoire, r.lecon),
-                    lancer: (etapes, {required complet}) =>
-                        _lancerParcours(r, etapes, complet: complet),
-                  );
+                        key: ObjectKey(r.lecon),
+                        onModifier: modifier,
+                        lecon: r,
+                        etoiles: () => _etoilesDe(r.lecon.titre),
+                        memoire: () => _memoire,
+                        vus: () => _motsVus[r.lecon.titre] ?? const {},
+                        lancer: (a) => _lancerDictee(r, a),
+                        horloge: widget.horloge,
+                      )
+                    : LeconHubScreen(
+                        key: ObjectKey(r.lecon),
+                        onModifier: modifier,
+                        lecon: r,
+                        etoiles: () => _etoilesDe(r.lecon.titre),
+                        maitrise: () => maitriseLecon(_memoire, r.lecon),
+                        nbARevoir: () => nbARevoirLecon(_memoire, r.lecon),
+                        lancer: (etapes, {required complet}) =>
+                            _lancerParcours(r, etapes, complet: complet),
+                      );
               },
             ),
           ),
@@ -680,19 +678,12 @@ class _HomeScreenState extends State<HomeScreen> {
   LeconRef? get _dicteeDeLaSemaine =>
       dicteeCourante(_toutesDuNiveau) ?? dicteeCourante(_toutes);
 
-  Future<void> _lancerDictee(LeconRef r, ActiviteDictee demandee) async {
+  Future<void> _lancerDictee(LeconRef r, ActiviteDictee activite) async {
     final d = r.lecon.dictee!;
     final titre = r.lecon.titre;
-    final activite = activiteALancer(
-      demandee,
-      d,
-      _motsVus[titre] ?? const {},
-      _memoire,
-    );
     final choisis = composerSeance(
       activite,
       d,
-      vus: _motsVus[titre] ?? const {},
       memoire: _memoire,
       autres: [
         for (final x in _toutes)
@@ -701,12 +692,18 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     if (choisis.isEmpty || _navParcours) return;
     _navParcours = true;
-    // Mêmes mots, mais pas dans l'ordre de la feuille.
-    final items = OrdreSeance.melanger(
-      'dictee_${activite.name}_$titre',
-      choisis,
-      id: (i) => i.cle.isEmpty ? i.attendu : i.cle,
-    );
+    // Mêmes questions, mais pas dans l'ordre de la feuille ; les tableaux de
+    // la découverte viennent après les mots.
+    List<ItemDictee> melanger(String liste, bool tableaux) =>
+        OrdreSeance.melanger(liste, [
+          for (final i in choisis)
+            if ((i.type == TypeItem.tableau) == tableaux) i,
+        ], id: (i) => i.cle.isEmpty ? i.attendu : i.cle);
+    final items = [
+      ...melanger('dictee_${activite.name}_$titre', false),
+      if (choisis.any((i) => i.type == TypeItem.tableau))
+        ...melanger('dictee_tableaux_$titre', true),
+    ];
     await Navigator.of(context).push(
       RouteRapide(
         builder: (_) => DicteeSeanceScreen(
@@ -844,8 +841,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final matiere = res.importee.matiere;
     final renommee = titre != ancienTitre;
     final deplacee = matiere != ancienne.matiere;
-    if (!deplacee &&
-        jsonEncode(apres.toJson()) == jsonEncode(avant.toJson())) {
+    if (!deplacee && jsonEncode(apres.toJson()) == jsonEncode(avant.toJson())) {
       return null;
     }
     final changements = changementsDeCles(
@@ -1330,7 +1326,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 widget.horloge(),
                 dictee.lecon.dictee!,
                 _motsVus[dictee.lecon.titre] ?? const {},
-                _memoire,
               );
         return AujourdhuiView(
           dictee: dictee,
@@ -1346,7 +1341,9 @@ class _HomeScreenState extends State<HomeScreen> {
           },
           diamants: _totalDiamonds,
           leconDuSoir: soir,
-          etoiles: soir == null ? const [false, false, false] : _etoilesDe(soir.lecon.titre),
+          etoiles: soir == null
+              ? const [false, false, false]
+              : _etoilesDe(soir.lecon.titre),
           nbARevoir: _memoire.nombreDues(_toutesQuestions),
           nbSuivies: _memoire.nombreSuiviesParmi(_toutesQuestions),
           onContinuer: _continuerLeconDuSoir,
@@ -1363,11 +1360,8 @@ class _HomeScreenState extends State<HomeScreen> {
           etoilesDe: _etoilesDe,
           maitriseDe: (r) => maitriseLecon(_memoire, r.lecon),
           nbARevoirDe: (r) => nbARevoirLecon(_memoire, r.lecon),
-          badgeDe: (r) => badgePourLecon(
-            r,
-            _etoilesDe(r.lecon.titre),
-            memoire: _memoire,
-          ),
+          badgeDe: (r) =>
+              badgePourLecon(r, _etoilesDe(r.lecon.titre), memoire: _memoire),
           onOuvrir: _ouvrirHub,
           onModifier: _modifierAvecCode,
           onAjouter: _ajouterLecon,

@@ -585,7 +585,8 @@ Règles strictes :
         {"mot": "des contes", "categorie": "nom", "contexte": "Les contes de fées sont jolis."},
         {"mot": "admirer", "categorie": "verbe", "contexte": "Il faut admirer le château.",
          "formes": ["j'admire", "tu admires", "il admire", "nous admirons", "vous admirez", "ils admirent"],
-         "phrasesFormes": ["J'admire la mer.", "Tu admires la mer.", "Il admire la mer.", "Nous admirons la mer.", "Vous admirez la mer.", "Ils admirent la mer."]}
+         "phrasesFormes": ["J'admire la mer.", "Tu admires la mer.", "Il admire la mer.", "Nous admirons la mer.", "Vous admirez la mer.", "Ils admirent la mer."],
+         "phrasesNoms": [{"phrase": "La fée admire le château.", "pronom": "elle"}, {"phrase": "Les gens admirent les palais.", "pronom": "ils"}]}
       ]}}
    - "matiere" : "Français", ou "Anglais" avec "langue": "en" pour une liste de mots anglais.
    - "titre" : le titre de la feuille (avec le code au début s'il y en a un).
@@ -595,7 +596,8 @@ Règles strictes :
      * "categorie" : "nom", "adjectif", "verbe" ou "mot outil", selon la colonne de la feuille.
      * "contexte" : une phrase de moins de 10 mots qui contient le mot et lève toute ambiguïté (homophones comme contes/comptes).
      * verbes seulement : "formes" = présent aux 6 personnes avec le pronom (je, tu, il, nous, vous, ils), et "phrasesFormes" = 6 phrases très courtes, dans le même ordre, chacune contenant exactement la forme (pronom suivi du verbe).
-   - "phrases" : 3 à 5 phrases simples de CE2 (12 mots au plus), qui réemploient le plus de mots de la liste, avec des verbes au présent. Ce sera la dictée bilan blanche.
+     * verbes seulement, en plus : "phrasesNoms" = 2 phrases très courtes dont le sujet est un NOM (jamais un pronom) : la première au singulier (verbe conjugué comme avec "il"), la seconde au pluriel (verbe conjugué comme avec "ils"). La phrase COMMENCE par le sujet, suivi immédiatement du verbe. Réutilise des noms de la feuille. "pronom" : le pronom qui remplace ce sujet ("il", "elle", "ils" ou "elles").
+   - "phrases" : la dictée bilan blanche. Des phrases courtes de CE2 (12 mots au plus), autant que nécessaire (environ 5 à 8), qui emploient TOUS les mots de la liste, chacun au moins une fois, sans en oublier un seul (noms et adjectifs peuvent s'accorder ; verbes conjugués au présent). Emploie chaque verbe de la liste, et au moins une phrase a un NOM au pluriel pour sujet d'un verbe. Vérifie mot par mot avant de répondre.
    - Orthographe irréprochable : l'enfant apprendra exactement ce que tu écris.
 ''';
 

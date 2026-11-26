@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../logic/dictee_logic.dart';
 import '../logic/edition_logic.dart';
 import '../logic/lecon_json_logic.dart';
 import '../logic/memoire.dart';
@@ -44,6 +45,9 @@ class _Brouillon {
   final TextEditingController contexte;
   final List<TextEditingController> formes;
   final List<TextEditingController> phrases;
+
+  /// Phrases à sujet nom : singulier (il, elle), puis pluriel (ils, elles).
+  final List<TextEditingController> noms;
   String categorie;
   final MotDictee? origine;
 
@@ -51,6 +55,9 @@ class _Brouillon {
     : origine = m,
       mot = TextEditingController(text: m?.mot),
       contexte = TextEditingController(text: m?.contexte),
+      noms = [
+        for (final p in _nomsParNombre(m)) TextEditingController(text: p),
+      ],
       categorie = m?.categorie ?? 'nom',
       formes = [
         for (var i = 0; i < kNbPersonnes; i++)
@@ -64,8 +71,81 @@ class _Brouillon {
   static String _element(List<String>? l, int i) =>
       l != null && i < l.length ? l[i] : '';
 
+  /// Range les phrases à sujet nom enregistrées : [singulier, pluriel].
+  static List<String> _nomsParNombre(MotDictee? m) {
+    final res = ['', ''];
+    final reste = <String>[];
+    for (final p in m?.phrasesNoms ?? const <PhraseNom>[]) {
+      var i = -1;
+      for (final (j, personne) in const [2, 5].indexed) {
+        final forme = _element(m!.formes, personne).trim();
+        if (res[j].isEmpty &&
+            forme.isNotEmpty &&
+            sujetNom(p.phrase, decomposerForme(forme).verbe) != null) {
+          i = j;
+          break;
+        }
+      }
+      if (i < 0) {
+        reste.add(p.phrase);
+      } else {
+        res[i] = p.phrase;
+      }
+    }
+    // Une phrase non reconnue reste visible, pour que le parent la corrige.
+    for (final phrase in reste) {
+      final i = res.indexOf('');
+      if (i >= 0) res[i] = phrase;
+    }
+    return res;
+  }
+
+  List<TextEditingController> get tous => [
+    mot,
+    contexte,
+    ...formes,
+    ...phrases,
+    ...noms,
+  ];
+
+  /// Le mot tel que saisi (null s'il est vide).
+  MotDictee? saisi() {
+    final texte = mot.text.trim();
+    if (texte.isEmpty) return null;
+    final verbe = categorie == 'verbe';
+    final f = [for (final c in formes) c.text.trim()];
+    final p = [for (final c in phrases) c.text.trim()];
+    final n = [
+      for (final c in noms)
+        if (c.text.trim().isNotEmpty) c.text.trim(),
+    ];
+    // Hors verbe, des formes déjà présentes sont gardées telles quelles.
+    final garde = !verbe && origine?.categorie == categorie ? origine : null;
+    return MotDictee(
+      mot: texte,
+      categorie: categorie,
+      contexte: contexte.text.trim(),
+      formes: verbe && f.any((x) => x.isNotEmpty)
+          ? f
+          : garde?.formes ?? const [],
+      phrasesFormes: verbe && p.any((x) => x.isNotEmpty)
+          ? p
+          : garde?.phrasesFormes ?? const [],
+      phrasesNoms: verbe
+          ? [
+              for (final phrase in n)
+                // Phrase inchangée : son pronom est gardé.
+                origine?.phrasesNoms
+                        .where((x) => x.phrase == phrase)
+                        .firstOrNull ??
+                    PhraseNom(phrase),
+            ]
+          : garde?.phrasesNoms ?? const [],
+    );
+  }
+
   void dispose() {
-    for (final c in [mot, contexte, ...formes, ...phrases]) {
+    for (final c in tous) {
       c.dispose();
     }
   }
@@ -122,14 +202,40 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
   String? _erreur;
   late final String _signatureDepart;
 
-  String _signature() => [
-    for (final c in [_titre, _code, _regle, _matiere, _niveau, _succes])
-      c.text,
-    _langue,
-    for (final b in _mots) ...[
-      b.categorie,
-      for (final c in [b.mot, b.contexte, ...b.formes, ...b.phrases]) c.text,
+  /// Jour d'ajout de la feuille (aujourd'hui pour une nouvelle).
+  late final String _ajoutee = _depart.ajoutee.isNotEmpty
+      ? _depart.ajoutee
+      : jourLocal(DateTime.now());
+
+  /// Jour du bilan choisi par le parent, ou déjà enregistré.
+  late String _dateBilan = _depart.dateBilan;
+
+  /// Le jour affiché : choisi, sinon le lundi qui suit l'ajout.
+  DateTime get _bilan => dateDuBilan(
+    DicteeModel(mots: const [], ajoutee: _ajoutee, dateBilan: _dateBilan),
+  )!;
+
+  /// La dictée telle qu'elle est saisie.
+  DicteeModel _saisie() => DicteeModel(
+    regle: _regle.text.trim(),
+    langue: _langue,
+    mots: [for (final b in _mots) ?b.saisi()],
+    phrases: [
+      for (final c in _phrases)
+        if (c.text.trim().isNotEmpty) c.text.trim(),
     ],
+    ajoutee: _ajoutee,
+    // Modification sans rien choisir : le champ reste absent.
+    dateBilan: _dateBilan.isEmpty && !widget.complet
+        ? jourLocal(_bilan)
+        : _dateBilan,
+  );
+
+  String _signature() => [
+    for (final c in [_titre, _code, _regle, _matiere, _niveau, _succes]) c.text,
+    _langue,
+    _dateBilan,
+    for (final b in _mots) ...[b.categorie, for (final c in b.tous) c.text],
     '|',
     for (final c in _phrases) c.text,
   ].join('\u0001');
@@ -166,32 +272,13 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
   Future<void> _enregistrer() async {
     final titre = _titre.text.trim();
     String? erreur;
-    final mots = <MotDictee>[];
-    for (final b in _mots) {
-      final mot = b.mot.text.trim();
-      if (mot.isEmpty) continue;
-      final verbe = b.categorie == 'verbe';
-      final formes = [for (final c in b.formes) c.text.trim()];
-      final phrases = [for (final c in b.phrases) c.text.trim()];
-      // Hors verbe, des formes déjà présentes sont gardées telles quelles.
-      final garde = !verbe && b.origine?.categorie == b.categorie
-          ? b.origine
-          : null;
-      final remplies = formes.where((f) => f.isNotEmpty).length;
-      if (verbe && remplies > 0 && remplies < kNbPersonnes) {
-        erreur = 'Verbe « $mot » : remplis les 6 formes (ou aucune).';
+    final dictee = _saisie();
+    final mots = dictee.mots;
+    for (final m in mots) {
+      final remplies = m.formes.where((f) => f.isNotEmpty).length;
+      if (m.estVerbe && remplies > 0 && remplies < kNbPersonnes) {
+        erreur = 'Verbe « ${m.mot} » : remplis les 6 formes (ou aucune).';
       }
-      mots.add(
-        MotDictee(
-          mot: mot,
-          categorie: b.categorie,
-          contexte: b.contexte.text.trim(),
-          formes: verbe && remplies > 0 ? formes : garde?.formes ?? const [],
-          phrasesFormes: verbe && phrases.any((p) => p.isNotEmpty)
-              ? phrases
-              : garde?.phrasesFormes ?? const [],
-        ),
-      );
     }
     if (titre.isEmpty) erreur = 'Donne un titre à la dictée.';
     if (mots.isEmpty) erreur = 'Ajoute au moins un mot.';
@@ -220,18 +307,7 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
     var lecon = widget.initiale.lecon.copyWith(
       titre: titre,
       code: _code.text,
-      dictee: DicteeModel(
-        regle: _regle.text.trim(),
-        langue: _langue,
-        mots: mots,
-        phrases: [
-          for (final c in _phrases)
-            if (c.text.trim().isNotEmpty) c.text.trim(),
-        ],
-        ajoutee: _depart.ajoutee.isNotEmpty
-            ? _depart.ajoutee
-            : jourLocal(DateTime.now()),
-      ),
+      dictee: dictee,
     );
     if (!widget.complet) {
       Navigator.pop(context, LeconImportee(matiere, lecon));
@@ -357,6 +433,18 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
                     _champ(b.phrases[p], 'Phrase avec cette forme', lignes: 2),
                     const SizedBox(height: 6),
                   ],
+                  _champ(
+                    b.noms[0],
+                    'Avec un nom au singulier (ex : La fée peut…)',
+                    lignes: 2,
+                    key: Key('nom_singulier_$i'),
+                  ),
+                  _champ(
+                    b.noms[1],
+                    'Avec un nom au pluriel (ex : Les gens peuvent…)',
+                    lignes: 2,
+                    key: Key('nom_pluriel_$i'),
+                  ),
                 ],
               ),
           ],
@@ -364,6 +452,93 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
       ),
     );
   }
+
+  Widget _choixDate() {
+    final choisie = _bilan;
+    final aujourdhui = lireJour(jourLocal(DateTime.now()))!;
+    final jours = {
+      for (var i = 0; i <= 28; i++)
+        jourLocal(
+          DateTime(aujourdhui.year, aujourdhui.month, aujourdhui.day + i),
+        ),
+      jourLocal(choisie),
+    }.toList()..sort();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          '📅 Dictée bilan à l\'école',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        DropdownButton<String>(
+          key: const Key('date_bilan'),
+          value: jourLocal(choisie),
+          items: [
+            for (final j in jours)
+              DropdownMenuItem(
+                value: j,
+                child: Text(libelleJour(lireJour(j)!)),
+              ),
+          ],
+          onChanged: (v) => setState(() => _dateBilan = v ?? _dateBilan),
+        ),
+        Text(
+          ecartJours(aujourdhui, choisie) <= 0
+              ? 'Ce jour est arrivé ou passé : l\'appli proposera la dictée '
+                    'de mots.'
+              : 'La veille, l\'appli propose la dictée bilan blanche.',
+          style: const TextStyle(color: LaboPalette.muted, fontSize: 13),
+        ),
+      ],
+    );
+  }
+
+  /// Mots absents des phrases du bilan, mis à jour pendant la saisie.
+  Widget _couverture() => ListenableBuilder(
+    listenable: Listenable.merge([
+      ..._phrases,
+      for (final b in _mots) ...b.tous,
+    ]),
+    builder: (_, _) {
+      final dictee = _saisie();
+      final manquants = motsNonCouverts(dictee);
+      final inutiles = [
+        for (final m in dictee.mots)
+          if (m.estVerbe)
+            for (final p in m.phrasesNoms)
+              if (![2, 5].any(
+                (i) =>
+                    i < m.formes.length &&
+                    m.formes[i].isNotEmpty &&
+                    sujetNom(p.phrase, decomposerForme(m.formes[i]).verbe) !=
+                        null,
+              ))
+                p.phrase,
+      ];
+      return Padding(
+        key: const Key('couverture'),
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Text(
+          [
+            manquants.isEmpty
+                ? '✅ Tous les mots sont employés dans les phrases.'
+                : '⚠️ Mots absents des phrases (${manquants.length}) : '
+                      '${manquants.map((m) => m.mot).join(', ')}. Ajoute ou '
+                      'corrige une phrase.',
+            for (final p in inutiles)
+              '⚠️ Phrase avec un nom non utilisée (elle doit commencer par '
+                  'le nom, suivi du verbe) : « $p »',
+          ].join('\n'),
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            color: manquants.isEmpty && inutiles.isEmpty
+                ? Colors.green.shade800
+                : Colors.orange.shade900,
+          ),
+        ),
+      );
+    },
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -420,6 +595,7 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
                   ),
                   const SizedBox(height: 8),
                   _champ(_regle, 'Règle de la semaine', lignes: 4),
+                  _choixDate(),
                   const SizedBox(height: 8),
                   Text(
                     '${_mots.length} mots',
@@ -438,10 +614,11 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
                   ),
                   const SizedBox(height: 20),
                   const Text(
-                    'Phrases de la dictée bilan blanche (3 à 5)',
+                    'Phrases de la dictée bilan blanche (tous les mots)',
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
                   ),
                   const SizedBox(height: 8),
+                  _couverture(),
                   for (var i = 0; i < _phrases.length; i++)
                     Row(
                       key: ObjectKey(_phrases[i]),
@@ -466,13 +643,12 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
                         ),
                       ],
                     ),
-                  if (_phrases.length < 5)
-                    OutlinedButton.icon(
-                      onPressed: () =>
-                          setState(() => _phrases.add(TextEditingController())),
-                      icon: const Icon(Icons.add),
-                      label: const Text('Ajouter une phrase'),
-                    ),
+                  OutlinedButton.icon(
+                    onPressed: () =>
+                        setState(() => _phrases.add(TextEditingController())),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Ajouter une phrase'),
+                  ),
                   const SizedBox(height: 16),
                   if (_erreur != null)
                     Padding(

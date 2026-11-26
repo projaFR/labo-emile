@@ -13,7 +13,7 @@ Les collections du Labo sont **complètement séparées** des collections de **R
    - `titre` (string) : titre classique de la leçon.
    - `json` (string) : JSON complet de `LessonModel` (`titre`, `niveau`, `succes`, `code` optionnels, `astuces`, `exercices`, `quiz`). **Vide pour une dictée.**
    - `jsonDictee` (string, dictées seulement, depuis 2.0.20) : JSON complet de la leçon, avec son champ `dictee`.
-   - `schema` (integer, depuis 2.0.20) : `2`. Absent = document écrit par une appli 2.0.19 ou plus ancienne.
+   - `schema` (integer, depuis 2.0.20) : `3` depuis 2.0.26 ; `2` = document écrit par une appli 2.0.20 à 2.0.25 ; absent = 2.0.19 ou plus ancienne.
    - `modifieLe` (string) : horodatage ISO-8601 UTC (`2026-11-17T00:30:00.000Z`).
    - `supprimee` (boolean) : `true` si la leçon a été supprimée dans l'Espace Parent (pour propager la suppression sans ressusciter la leçon sur l'autre appareil).
 
@@ -48,21 +48,31 @@ Objet `dictee` :
     { "mot": "des contes", "categorie": "nom", "contexte": "Les contes de fées sont jolis." },
     { "mot": "admirer", "categorie": "verbe", "contexte": "Il faut admirer la mer.",
       "formes": ["j'admire", "tu admires", "il admire", "nous admirons", "vous admirez", "ils admirent"],
-      "phrasesFormes": ["J'admire la mer.", "Tu admires la mer.", "Il admire la mer.", "Nous admirons la mer.", "Vous admirez la mer.", "Ils admirent la mer."] }
+      "phrasesFormes": ["J'admire la mer.", "Tu admires la mer.", "Il admire la mer.", "Nous admirons la mer.", "Vous admirez la mer.", "Ils admirent la mer."],
+      "phrasesNoms": [ { "phrase": "La fée admire la mer.", "pronom": "elle" }, { "phrase": "Les gens admirent la mer.", "pronom": "ils" } ] }
   ],
   "phrases": ["Les gens admirent les ruines."],
-  "ajoutee": "2026-11-24"
+  "ajoutee": "2026-11-24",
+  "dateBilan": "2026-11-30"
 }
 ```
 
 - `langue` : `fr` ou `en`. `categorie` : `nom`, `adjectif`, `verbe`, `mot outil`.
 - `mot` : tel qu'écrit sur la feuille, avec son déterminant.
 - `formes` : présent aux 6 personnes, pronom compris (verbes seulement) ; `phrasesFormes` : une phrase par forme, même ordre.
-- `phrases` : 3 à 5 phrases de la dictée bilan blanche. `ajoutee` : la dictée la plus récente est « la dictée de la semaine ».
+- `phrases` : phrases de la dictée bilan blanche, sans limite de nombre ; depuis 2.0.26, elles doivent employer tous les mots (environ 5 à 8). `ajoutee` : la dictée la plus récente est « la dictée de la semaine ».
+- `dateBilan` (facultatif, 2.0.26) : jour `AAAA-MM-JJ` de la dictée bilan à l'école. Absent ou invalide = le lundi qui suit `ajoutee` ; sans `ajoutee`, pas de calendrier.
+- `phrasesNoms` (facultatif, verbes, 2.0.26) : phrases à sujet nom, 3e personne du singulier et du pluriel. La phrase commence par le sujet, suivi de la forme de `formes[2]` ou `formes[5]` (c'est ce qui donne la personne). `pronom` (facultatif) sert à l'indice. Un simple texte est accepté à la place de l'objet. Absent = phrases à pronom seulement.
 
 ### Mémoire des mots (dans `memoireJson`, format inchangé)
 
 Clé d'un mot : empreinte de `dictee␁<langue>␁mot␁<mot normalisé>` ; d'une forme : `dictee␁<langue>␁forme␁<forme normalisée>`. **Le titre n'intervient pas** : renommer ou réimporter une dictée garde la mémoire. Le calcul des clés des leçons ordinaires (titre + type + question) ne change pas ; quand le titre ou le texte est modifié, voir `corrections`. Les mots déjà « découverts » sont dans `seanceVus["<titre>"]` (déjà synchronisé et sauvegardé ; déplacé au renommage).
+
+### Compatibilité avec les applis 2.0.20 à 2.0.25
+
+- Elles lisent la dictée et ignorent `dateBilan` et `phrasesNoms` (ancien calendrier selon le jour de la semaine). Recevoir une leçon ne modifie rien dans Firestore.
+- Si l'une d'elles **modifie** la dictée, le document repart avec `schema: 2`, sans ces champs. Un appareil 2.0.26 qui les a encore garde les changements reçus, remet les champs (la date seulement si `ajoutee` est identique ; les phrases à nom par mot identique) et renvoie le document en `schema: 3`.
+- Perte possible : titre ou matière changés sur l'ancienne appli (nouveau document), aucun appareil 2.0.26 ayant gardé la leçon, ou sauvegarde restaurée puis modifiée sur une ancienne appli. La date redevient alors le lundi qui suit l'ajout et les phrases à nom sont à ressaisir. La mémoire des mots n'est jamais touchée.
 
 ### Compatibilité avec les anciennes applis (2.0.19 et avant)
 

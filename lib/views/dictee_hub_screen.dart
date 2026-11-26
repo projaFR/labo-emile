@@ -50,9 +50,7 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
             ? 'Tout est découvert : revoir tous les mots'
             : '$reste mot${reste > 1 ? 's' : ''} à découvrir';
       case ActiviteDictee.mots:
-        return motsAppris(d, vus, m).isEmpty
-            ? 'Commence par découvrir les mots'
-            : 'Tous les mots appris, dans le désordre';
+        return 'Tous les mots de la feuille, dans le désordre';
       case ActiviteDictee.verbes:
         final formes = formesDe(d);
         final jamais = formes
@@ -74,7 +72,8 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
     final memoire = widget.memoire();
     final vus = widget.vus();
     final etoiles = widget.etoiles();
-    final duJour = proposerActivite(widget.horloge(), d, vus, memoire);
+    final duJour = proposerActivite(widget.horloge(), d, vus);
+    final bilan = dateDuBilan(d);
     final total = clesDictee(d).length;
     final pct = (maitriseLecon(memoire, widget.lecon.lecon) * 100).round();
     final code = widget.lecon.lecon.code;
@@ -113,6 +112,12 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                 '($total mots et formes)',
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
+              if (bilan != null)
+                Text(
+                  ecartJours(widget.horloge(), bilan) < 0
+                      ? '📅 Dictée bilan passée (${libelleJour(bilan)})'
+                      : '📅 Dictée bilan : ${libelleJour(bilan)}',
+                ),
               if (d.regle.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 Card(

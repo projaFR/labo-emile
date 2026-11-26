@@ -246,6 +246,32 @@ String normaliserCategorie(String brut) {
   return 'mot outil';
 }
 
+/// Phrase d'un verbe dont le sujet est un NOM (3e personne).
+class PhraseNom {
+  /// Phrase qui commence par le sujet, suivi du verbe conjugué.
+  final String phrase;
+
+  /// Pronom qui remplace le sujet (il, elle, ils, elles) ; vide si inconnu.
+  final String pronom;
+
+  const PhraseNom(this.phrase, {this.pronom = ''});
+
+  Map<String, dynamic> toJson() => {
+    'phrase': phrase,
+    if (pronom.isNotEmpty) 'pronom': pronom,
+  };
+
+  /// Objet ou simple texte ; null si la phrase manque.
+  static PhraseNom? tryFromJson(Object? json) {
+    final phrase = _texte(json is Map ? json['phrase'] : json);
+    if (phrase.isEmpty) return null;
+    return PhraseNom(
+      phrase,
+      pronom: json is Map ? _texte(json['pronom']).toLowerCase() : '',
+    );
+  }
+}
+
 /// Un mot de la feuille de dictée.
 class MotDictee {
   /// Le mot tel qu'écrit sur la feuille, avec son déterminant.
@@ -261,12 +287,16 @@ class MotDictee {
   /// Verbes seulement : une courte phrase par forme, dans le même ordre.
   final List<String> phrasesFormes;
 
+  /// Verbes seulement (facultatif, depuis 2.0.26) : phrases à sujet nom.
+  final List<PhraseNom> phrasesNoms;
+
   const MotDictee({
     required this.mot,
     required this.categorie,
     this.contexte = '',
     this.formes = const [],
     this.phrasesFormes = const [],
+    this.phrasesNoms = const [],
   });
 
   bool get estVerbe => categorie == 'verbe';
@@ -277,6 +307,8 @@ class MotDictee {
     if (contexte.isNotEmpty) 'contexte': contexte,
     if (formes.isNotEmpty) 'formes': formes,
     if (phrasesFormes.isNotEmpty) 'phrasesFormes': phrasesFormes,
+    if (phrasesNoms.isNotEmpty)
+      'phrasesNoms': [for (final p in phrasesNoms) p.toJson()],
   };
 
   /// null si l'entrée n'a pas de mot (ne lève jamais d'exception).
@@ -284,12 +316,17 @@ class MotDictee {
     if (json is! Map) return null;
     final mot = _texte(json['mot']);
     if (mot.isEmpty) return null;
+    final noms = json['phrasesNoms'];
     return MotDictee(
       mot: mot,
       categorie: normaliserCategorie(_texte(json['categorie'])),
       contexte: _texte(json['contexte']),
       formes: _textes(json['formes']),
       phrasesFormes: _textes(json['phrasesFormes']),
+      phrasesNoms: [
+        if (noms is List)
+          for (final p in noms) ?PhraseNom.tryFromJson(p),
+      ],
     );
   }
 }
@@ -310,13 +347,28 @@ class DicteeModel {
   /// semaine ».
   final String ajoutee;
 
+  /// Jour de la dictée bilan à l'école (AAAA-MM-JJ, facultatif, depuis
+  /// 2.0.26). Vide : le lundi qui suit [ajoutee].
+  final String dateBilan;
+
   const DicteeModel({
     this.regle = '',
     this.langue = 'fr',
     required this.mots,
     this.phrases = const [],
     this.ajoutee = '',
+    this.dateBilan = '',
   });
+
+  DicteeModel copyWith({List<MotDictee>? mots, String? dateBilan}) =>
+      DicteeModel(
+        regle: regle,
+        langue: langue,
+        mots: mots ?? this.mots,
+        phrases: phrases,
+        ajoutee: ajoutee,
+        dateBilan: dateBilan ?? this.dateBilan,
+      );
 
   Map<String, dynamic> toJson() => {
     'regle': regle,
@@ -324,6 +376,7 @@ class DicteeModel {
     'mots': [for (final m in mots) m.toJson()],
     if (phrases.isNotEmpty) 'phrases': phrases,
     if (ajoutee.isNotEmpty) 'ajoutee': ajoutee,
+    if (dateBilan.isNotEmpty) 'dateBilan': dateBilan,
   };
 
   /// Lecture tolérante : ne lève jamais d'exception, pour qu'une entrée
@@ -345,6 +398,7 @@ class DicteeModel {
           if (p.isNotEmpty) p,
       ],
       ajoutee: _texte(json['ajoutee']),
+      dateBilan: _texte(json['dateBilan']),
     );
   }
 }
