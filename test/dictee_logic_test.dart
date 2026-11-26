@@ -298,42 +298,34 @@ void main() {
       );
     });
 
-    test('séances courtes : 24 mots et 18 formes sont découpés', () {
+    test('feuille de plus de 12 mots : chaque séance prend tout', () {
       final m = Memoire(horloge: () => jour(2));
-      final un = composerSeance(
-        ActiviteDictee.decouvrir,
-        d,
-        vus: {},
-        memoire: m,
-      );
-      expect(un.length, kTailleSeanceMots);
-      final vus = {for (final i in un) i.cle};
-      final deux = composerSeance(
-        ActiviteDictee.decouvrir,
-        d,
-        vus: vus,
-        memoire: m,
-      );
-      expect(deux.length, 12);
-      expect(vus.intersection({for (final i in deux) i.cle}), isEmpty);
+      final mots = {for (final x in d.mots) cleMot('fr', x.mot)};
+      expect(mots.length, greaterThan(12));
+      Set<String> cles(ActiviteDictee a) => {
+        for (final i in composerSeance(a, d, vus: mots, memoire: m)) i.cle,
+      };
+      // Mots sûrs ou pas, déjà découverts ou pas : tous.
+      for (final c in mots) {
+        m.enregistrer(c, Resultat.premierCoup);
+      }
+      expect(cles(ActiviteDictee.decouvrir), mots);
+      expect(cles(ActiviteDictee.mots), mots);
 
-      final verbes = choisirFormes(d, m);
-      expect(verbes.length, kTailleSeanceFormes);
-      for (final f in verbes) {
+      expect(formesDe(d).length, 18);
+      for (final f in formesDe(d).take(9)) {
         m.enregistrer(cleForme('fr', f.forme), Resultat.premierCoup);
       }
-      final suite = choisirFormes(d, m);
-      expect(
-        {
-          for (final f in [...verbes, ...suite]) f.forme,
-        }.length,
-        18,
-        reason: 'toutes les personnes passent en deux séances',
-      );
+      expect(choisirFormes(d, m).length, 18);
       expect(
         composerSeance(ActiviteDictee.bilan, d, vus: {}, memoire: m).length,
         3,
       );
+      final longue = DicteeModel(
+        mots: d.mots,
+        phrases: [for (var i = 0; i < 8; i++) 'Phrase $i.'],
+      );
+      expect(phrasesBilan(longue).length, 8);
     });
 
     test('dictée de mots : les moins sûrs d\'abord, quelques anciens', () {
@@ -354,7 +346,9 @@ void main() {
       }
       m.enregistrer(cleMot('fr', 'des gens'), Resultat.rate);
       final choix = choisirMots(d, [vieille], m, vus: {});
-      expect(choix.length, 12);
+      final appris = motsAppris(d, {}, m).length;
+      expect(appris, greaterThan(12));
+      expect(choix.length, appris + kMaxAnciensMots);
       expect(choix.where((c) => c.ancien).length, kMaxAnciensMots);
       // « avec » est dans la liste de la semaine : pas compté comme ancien.
       expect(

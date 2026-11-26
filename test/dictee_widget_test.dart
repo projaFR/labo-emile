@@ -83,12 +83,16 @@ void main() {
     expect(find.textContaining('Au pluriel'), findsOneWidget);
     await tester.tap(find.text('Commencer'));
     await tester.pumpAndSettle();
-    expect(find.text('des gens'), findsOneWidget);
-    expect(voix.lus.single, contains('des gens'));
+    // Ordre au hasard : on lit le mot proposé.
+    String motAffiche() => dicteeSintra().mots
+        .map((m) => m.mot)
+        .firstWhere((m) => find.text(m).evaluate().isNotEmpty);
+    final premier = motAffiche();
+    expect(voix.lus.single, contains(premier));
 
     await tester.tap(find.text('Je le cache et j\'écris'));
     await tester.pumpAndSettle();
-    expect(find.text('des gens'), findsNothing);
+    expect(find.text(premier), findsNothing);
     final champ = tester.widget<TextField>(
       find.byKey(const Key('saisie_dictee')),
     );
@@ -102,16 +106,16 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await ecrire('des gen');
+    await ecrire(premier.substring(0, premier.length - 1));
     expect(find.byKey(const Key('faute_surlignee')), findsOneWidget);
     expect(champ.controller!.text, isEmpty, reason: 'mot isolé : champ vidé');
-    expect(find.text('des gens'), findsNothing, reason: 'pas encore montré');
-    await ecrire('des jens');
+    expect(find.text(premier), findsNothing, reason: 'pas encore montré');
+    await ecrire('${premier}x');
     expect(find.byKey(const Key('bon_texte')), findsOneWidget);
     expect(find.text('Réécris-le juste'), findsOneWidget);
-    await ecrire('des gens');
+    await ecrire(premier);
     expect(find.text('Suivant'), findsOneWidget);
-    final cle = cleMot('fr', 'des gens');
+    final cle = cleMot('fr', premier);
     expect(MemoireService().memoire.etat(cle)!.ratees, 1);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getStringList('seance_vus_$kTitreSintra'), [cle]);
@@ -119,8 +123,9 @@ void main() {
     await tester.tap(find.byKey(const Key('reecouter')));
     await tester.tap(find.text('Suivant'));
     await tester.pumpAndSettle();
-    expect(find.text('les pays'), findsOneWidget);
-    expect(voix.lus.last, contains('les pays'));
+    final second = motAffiche();
+    expect(second, isNot(premier));
+    expect(voix.lus.last, contains(second));
     await _fermer(tester);
   });
 

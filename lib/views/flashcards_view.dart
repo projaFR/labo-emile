@@ -6,6 +6,7 @@ import '../models/lesson_model.dart';
 import '../logic/memoire.dart';
 import '../logic/parcours_logic.dart';
 import '../services/memoire_service.dart';
+import '../services/ordre_seance_service.dart';
 import '../services/sound_service.dart';
 
 class FlashcardsView extends StatefulWidget {
@@ -59,8 +60,14 @@ class _FlashcardsViewState extends State<FlashcardsView> {
 
   void _loadLessonDeck() {
     setState(() {
-      // ✅ Ordre aléatoire à chaque chargement du paquet
-      deck = List<FlashcardModel>.from(widget.lesson.astuces)..shuffle();
+      // ✅ Ordre aléatoire à chaque chargement du paquet (copie de la leçon)
+      deck = widget.surFin != null
+          ? List<FlashcardModel>.from(widget.lesson.astuces)
+          : OrdreSeance.melanger(
+              'astuces_${widget.lesson.titre}',
+              widget.lesson.astuces,
+              id: (a) => a.question,
+            );
       showAnswer = false;
       _aRevoir = false;
       _nbTotal = deck.length;

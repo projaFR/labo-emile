@@ -16,6 +16,7 @@ import '../logic/trophees_logic.dart';
 import '../models/lesson_model.dart';
 import '../services/labo_sync_service.dart';
 import '../services/memoire_service.dart';
+import '../services/ordre_seance_service.dart';
 import '../services/questions_masquees_service.dart';
 import '../services/settings_service.dart';
 import '../services/sound_service.dart';
@@ -688,7 +689,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _motsVus[titre] ?? const {},
       _memoire,
     );
-    final items = composerSeance(
+    final choisis = composerSeance(
       activite,
       d,
       vus: _motsVus[titre] ?? const {},
@@ -698,8 +699,14 @@ class _HomeScreenState extends State<HomeScreen> {
           if (x.lecon.titre != titre) ?x.lecon.dictee,
       ],
     );
-    if (items.isEmpty || _navParcours) return;
+    if (choisis.isEmpty || _navParcours) return;
     _navParcours = true;
+    // Mêmes mots, mais pas dans l'ordre de la feuille.
+    final items = OrdreSeance.melanger(
+      'dictee_${activite.name}_$titre',
+      choisis,
+      id: (i) => i.cle.isEmpty ? i.attendu : i.cle,
+    );
     await Navigator.of(context).push(
       RouteRapide(
         builder: (_) => DicteeSeanceScreen(

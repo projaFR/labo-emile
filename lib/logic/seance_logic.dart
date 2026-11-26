@@ -68,8 +68,8 @@ class SeanceTiree {
 ///   qu'il en reste).
 /// - Quand il n'en reste plus assez, on prend ceux qui restent puis on
 ///   complète avec des déjà vus : un nouveau tour commence.
-/// - Ordre de la séance : celui de la leçon (aucune difficulté dans le
-///   format JSON, donc pas de palier déterminable).
+/// - Indices rendus dans l'ordre de la leçon : l'ordre de passage est tiré
+///   ensuite par [melangerSeance].
 SeanceTiree tirerSeance(
   int total,
   Set<int> vus, {
@@ -105,6 +105,61 @@ SeanceTiree tirerSeance(
   final choix = [...nonVus, ...ajout]..sort();
   // Nouveau tour : seuls les compléments comptent comme vus.
   return SeanceTiree(choix, {...ajout});
+}
+
+/// Palier (0 découverte, 1 entraînement, 2 défi) de l'exercice n°[index] sur
+/// [total]. Le format JSON n'a pas de champ de difficulté : les leçons sont
+/// écrites du plus facile au plus dur, le palier est donc le tiers de la leçon.
+int palierExercice(int index, int total) => index * 3 ~/ total;
+
+/// Copie de [elements] dans un ordre tiré au hasard ; les paliers restent dans
+/// l'ordre croissant, on ne mélange qu'à l'intérieur de chacun. Quand c'est
+/// possible, ni le premier élément ni l'ordre ne sont ceux de [precedent]
+/// (les [id] de la séance d'avant).
+List<T> melangerSeance<T>(
+  List<T> elements, {
+  required String Function(T) id,
+  int Function(T)? palier,
+  List<String> precedent = const [],
+  Random? rng,
+}) {
+  final random = rng ?? Random();
+  final p = palier ?? (_) => 0;
+  final tirage = List<T>.of(elements)..shuffle(random);
+  final res = <T>[
+    for (final n in tirage.map(p).toSet().toList()..sort())
+      ...tirage.where((e) => p(e) == n),
+  ];
+  if (res.length < 2 || precedent.isEmpty) return res;
+
+  void echanger(int i, int j) {
+    final e = res[i];
+    res[i] = res[j];
+    res[j] = e;
+  }
+
+  // Autre premier élément, pris dans le même palier.
+  if (id(res.first) == precedent.first) {
+    final autres = [
+      for (var j = 1; j < res.length; j++)
+        if (p(res[j]) == p(res.first) && id(res[j]) != precedent.first) j,
+    ];
+    if (autres.isNotEmpty) echanger(0, autres[random.nextInt(autres.length)]);
+  }
+  // Premier élément imposé et même ordre : on change la suite.
+  if (res.map(id).join('\n') == precedent.join('\n')) {
+    for (var i = 1; i < res.length - 1; i++) {
+      final j = res.indexWhere(
+        (e) => p(e) == p(res[i]) && id(e) != id(res[i]),
+        i + 1,
+      );
+      if (j >= 0) {
+        echanger(i, j);
+        break;
+      }
+    }
+  }
+  return res;
 }
 
 /// Manche de quiz : gère diamants, bonnes réponses et temps écoulé.

@@ -12,15 +12,8 @@ import 'accueil_logic.dart';
 import 'correction_logic.dart';
 import 'memoire.dart';
 
-/// Tailles de séance (environ 10 à 15 minutes au plus).
-const int kTailleSeanceMots = 12;
-const int kTailleSeanceFormes = 9;
-
 /// Mots des semaines passées glissés au plus dans une dictée de mots.
 const int kMaxAnciensMots = 3;
-
-/// Phrases de la dictée bilan blanche.
-const int kMaxPhrasesBilan = 5;
 
 // ── Clés de mémoire ─────────────────────────────────────────────────────────
 
@@ -119,22 +112,6 @@ List<MotDictee> motsNonDecouverts(DicteeModel d, Set<String> vus) {
   ];
 }
 
-/// Découverte : la suite de la feuille ; tout vu, les mots les moins sûrs.
-List<MotDictee> choisirDecouverte(
-  DicteeModel d,
-  Set<String> vus,
-  Memoire memoire, {
-  int taille = kTailleSeanceMots,
-}) {
-  final reste = motsNonDecouverts(d, vus);
-  if (reste.isNotEmpty) return reste.take(taille).toList();
-  return _faiblesDabord(
-    d.mots,
-    (m) => cleMot(d.langue, m.mot),
-    memoire,
-  ).take(taille).toList();
-}
-
 /// Mot à dicter avec sa dictée d'origine (pour la phrase et la mémoire).
 class MotChoisi {
   final MotDictee mot;
@@ -155,14 +132,13 @@ List<MotDictee> motsAppris(DicteeModel d, Set<String> vus, Memoire memoire) => [
       m,
 ];
 
-/// Dictée de mots : les mots appris de la semaine, les moins sûrs d'abord, puis
+/// Dictée de mots : tous les mots appris de la semaine, même les plus sûrs, puis
 /// quelques mots dus des semaines passées (même langue). Jamais un mot jamais vu.
 List<MotChoisi> choisirMots(
   DicteeModel courante,
   Iterable<DicteeModel> autres,
   Memoire memoire, {
   required Set<String> vus,
-  int taille = kTailleSeanceMots,
 }) {
   final actuelles = {
     for (final m in courante.mots) cleMot(courante.langue, m.mot),
@@ -188,25 +164,18 @@ List<MotChoisi> choisirMots(
     motsAppris(courante, vus, memoire),
     (m) => cleMot(courante.langue, m.mot),
     memoire,
-  ).take(taille - anciens.length);
+  );
   return [for (final m in semaine) MotChoisi(m, courante.langue), ...anciens];
 }
 
-/// Verbes : les formes les moins sûres d'abord (toutes finissent par passer).
-List<FormeVerbe> choisirFormes(
-  DicteeModel d,
-  Memoire memoire, {
-  int taille = kTailleSeanceFormes,
-}) => _faiblesDabord(
-  formesDe(d),
-  (f) => cleForme(d.langue, f.forme),
-  memoire,
-).take(taille).toList();
+/// Verbes : toutes les formes, les moins sûres d'abord.
+List<FormeVerbe> choisirFormes(DicteeModel d, Memoire memoire) =>
+    _faiblesDabord(formesDe(d), (f) => cleForme(d.langue, f.forme), memoire);
 
 List<String> phrasesBilan(DicteeModel d) => [
   for (final p in d.phrases)
     if (p.trim().isNotEmpty) p.trim(),
-].take(kMaxPhrasesBilan).toList();
+];
 
 // ── Calendrier de la semaine ────────────────────────────────────────────────
 
@@ -467,7 +436,8 @@ ItemDictee itemPhrase(String phrase) => ItemDictee(
   indice: 'Pense aux accords (pluriel, verbe). Regarde les endroits en rouge.',
 );
 
-/// Questions d'une séance.
+/// Questions d'une séance : toute la feuille (l'ordre de passage est tiré au
+/// hasard au lancement).
 List<ItemDictee> composerSeance(
   ActiviteDictee activite,
   DicteeModel d, {
@@ -476,7 +446,8 @@ List<ItemDictee> composerSeance(
   Iterable<DicteeModel> autres = const [],
 }) => switch (activite) {
   ActiviteDictee.decouvrir => [
-    for (final m in choisirDecouverte(d, vus, memoire))
+    // Rien n'est encore « vu » ici : tous les mots, sans doublon.
+    for (final m in motsNonDecouverts(d, const {}))
       itemMot(MotChoisi(m, d.langue)),
   ],
   ActiviteDictee.mots => [

@@ -7,6 +7,7 @@ import '../logic/seance_logic.dart';
 import '../models/lesson_model.dart';
 import '../logic/memoire.dart';
 import '../services/memoire_service.dart';
+import '../services/ordre_seance_service.dart';
 import '../services/questions_masquees_service.dart';
 import '../services/settings_service.dart';
 import '../services/sound_service.dart';
@@ -79,7 +80,14 @@ class _QuizViewState extends State<QuizView> {
             );
             return !QuestionsMasqueesService().estMasquee(cle);
           }).toList();
-    final shuffled = List<QuizModel>.from(source)..shuffle(Random());
+    // Le quiz n'a pas de palier de difficulté : tout est mélangé.
+    final shuffled = widget.surFin != null
+        ? source
+        : OrdreSeance.melanger(
+            'quiz_${widget.lesson.titre}',
+            source,
+            id: (q) => q.question,
+          );
     // Pour chaque question, mélange aussi les options en gardant indexCorrect sync
     _shuffledQuiz = shuffled.map((q) {
       final List<MapEntry<int, String>> indexed = q.options

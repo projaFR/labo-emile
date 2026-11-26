@@ -218,19 +218,20 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Commencer'));
     await tester.pumpAndSettle();
+    // Ordre au hasard : on lit le mot proposé.
+    final propose = d.mots
+        .map((m) => m.mot)
+        .firstWhere((m) => find.text(m).evaluate().isNotEmpty);
     await tester.tap(find.text('Je le cache et j\'écris'));
     await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const Key('saisie_dictee')),
-      d.mots[1].mot,
-    );
+    await tester.enterText(find.byKey(const Key('saisie_dictee')), propose);
     await tester.tap(find.text('Vérifier'));
     await tester.pumpAndSettle();
     final prefs = await SharedPreferences.getInstance();
-    expect(
-      prefs.getStringList('seance_vus_$kTitreSintra'),
-      unorderedEquals([dejaVu, cleMot('fr', d.mots[1].mot)]),
-    );
+    expect(prefs.getStringList('seance_vus_$kTitreSintra')!.toSet(), {
+      dejaVu,
+      cleMot('fr', propose),
+    });
     expect(prefs.getBool('${kTitreSintra}_star_astuces'), isTrue);
     await _fermer(tester);
   });

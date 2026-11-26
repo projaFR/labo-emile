@@ -47,13 +47,12 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
       case ActiviteDictee.decouvrir:
         final reste = motsNonDecouverts(d, vus).length;
         return reste == 0
-            ? 'Tout est découvert : revoir les moins sûrs'
-            : '$reste mot${reste > 1 ? 's' : ''} à découvrir '
-                  '($kTailleSeanceMots à la fois)';
+            ? 'Tout est découvert : revoir tous les mots'
+            : '$reste mot${reste > 1 ? 's' : ''} à découvrir';
       case ActiviteDictee.mots:
         return motsAppris(d, vus, m).isEmpty
             ? 'Commence par découvrir les mots'
-            : 'Les mots appris, les moins sûrs d\'abord';
+            : 'Tous les mots appris, dans le désordre';
       case ActiviteDictee.verbes:
         final formes = formesDe(d);
         final jamais = formes

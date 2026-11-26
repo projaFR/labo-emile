@@ -8,6 +8,7 @@ import '../models/lesson_model.dart';
 import '../logic/memoire.dart';
 import '../services/labo_sync_service.dart';
 import '../services/memoire_service.dart';
+import '../services/ordre_seance_service.dart';
 import '../services/questions_masquees_service.dart';
 import '../services/sound_service.dart';
 import 'pin_gate.dart';
@@ -159,7 +160,13 @@ class _ExerciseViewState extends State<ExerciseView> {
       return !QuestionsMasqueesService().estMasquee(cle);
     }).toList();
     setState(() {
-      _sessionIndices = indicesFiltres;
+      // Au hasard dans chaque palier, les faciles d'abord.
+      _sessionIndices = OrdreSeance.melanger(
+        'exercices_${lesson.titre}',
+        indicesFiltres,
+        id: (i) => lesson.exercices[i].question,
+        palier: (i) => palierExercice(i, lesson.exercices.length),
+      );
       _vus = tirage.vusApres;
       _currentIndex = 0;
       _failedFinal = 0;
