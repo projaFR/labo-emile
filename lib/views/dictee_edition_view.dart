@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../logic/edition_logic.dart';
 import '../logic/lecon_json_logic.dart';
 import '../logic/memoire.dart';
 import '../models/lesson_model.dart';
@@ -44,9 +45,11 @@ class _Brouillon {
   final List<TextEditingController> formes;
   final List<TextEditingController> phrases;
   String categorie;
+  final MotDictee? origine;
 
   _Brouillon(MotDictee? m)
-    : mot = TextEditingController(text: m?.mot),
+    : origine = m,
+      mot = TextEditingController(text: m?.mot),
       contexte = TextEditingController(text: m?.contexte),
       categorie = m?.categorie ?? 'nom',
       formes = [
@@ -69,7 +72,8 @@ class _Brouillon {
 }
 
 /// Liste vérifiable et corrigeable par le parent avant d'enregistrer une
-/// dictée. Se ferme en renvoyant un [LeconImportee], ou rien si on abandonne.
+/// dictée. Se ferme en renvoyant un [LeconImportee] (un [ResultatEdition] avec
+/// [complet]), ou rien si on abandonne.
 class DicteeEditionView extends StatefulWidget {
   final LeconImportee initiale;
 
@@ -79,11 +83,16 @@ class DicteeEditionView extends StatefulWidget {
   /// Titres refusés (correction : celui d'une autre leçon).
   final Set<String> titresInterdits;
 
+  /// Modification d'une dictée enregistrée : matière, niveau et badge en plus,
+  /// confirmation seulement s'il y a des changements.
+  final bool complet;
+
   const DicteeEditionView({
     super.key,
     required this.initiale,
     this.titresExistants = const {},
     this.titresInterdits = const {},
+    this.complet = false,
   });
 
   @override
@@ -102,12 +111,46 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
   late final List<TextEditingController> _phrases = [
     for (final p in _depart.phrases) TextEditingController(text: p),
   ];
+  late final _matiere = TextEditingController(text: widget.initiale.matiere);
+  late final _niveau = TextEditingController(
+    text: widget.initiale.lecon.niveau,
+  );
+  late final _succes = TextEditingController(
+    text: widget.initiale.lecon.succes,
+  );
   final List<Object> _aLiberer = [];
   String? _erreur;
+  late final String _signatureDepart;
+
+  String _signature() => [
+    for (final c in [_titre, _code, _regle, _matiere, _niveau, _succes])
+      c.text,
+    _langue,
+    for (final b in _mots) ...[
+      b.categorie,
+      for (final c in [b.mot, b.contexte, ...b.formes, ...b.phrases]) c.text,
+    ],
+    '|',
+    for (final c in _phrases) c.text,
+  ].join('\u0001');
+
+  @override
+  void initState() {
+    super.initState();
+    _signatureDepart = _signature();
+  }
 
   @override
   void dispose() {
-    for (final c in [_titre, _code, _regle, ..._phrases]) {
+    for (final c in [
+      _titre,
+      _code,
+      _regle,
+      _matiere,
+      _niveau,
+      _succes,
+      ..._phrases,
+    ]) {
       c.dispose();
     }
     for (final b in _mots) {
@@ -130,6 +173,10 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
       final verbe = b.categorie == 'verbe';
       final formes = [for (final c in b.formes) c.text.trim()];
       final phrases = [for (final c in b.phrases) c.text.trim()];
+      // Hors verbe, des formes déjà présentes sont gardées telles quelles.
+      final garde = !verbe && b.origine?.categorie == b.categorie
+          ? b.origine
+          : null;
       final remplies = formes.where((f) => f.isNotEmpty).length;
       if (verbe && remplies > 0 && remplies < kNbPersonnes) {
         erreur = 'Verbe « $mot » : remplis les 6 formes (ou aucune).';
@@ -139,10 +186,10 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
           mot: mot,
           categorie: b.categorie,
           contexte: b.contexte.text.trim(),
-          formes: verbe && remplies > 0 ? formes : const [],
+          formes: verbe && remplies > 0 ? formes : garde?.formes ?? const [],
           phrasesFormes: verbe && phrases.any((p) => p.isNotEmpty)
               ? phrases
-              : const [],
+              : garde?.phrasesFormes ?? const [],
         ),
       );
     }
@@ -160,12 +207,17 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
       if (!mounted) return;
     }
     var matiere = widget.initiale.matiere;
-    if (_langue == 'en') {
-      matiere = 'Anglais';
-    } else if (matiere == 'Anglais') {
-      matiere = 'Français';
+    final saisie = _matiere.text.trim();
+    if (widget.complet && saisie.isNotEmpty && saisie != matiere) {
+      matiere = saisie;
+    } else if (!widget.complet || _langue != _depart.langue) {
+      if (_langue == 'en') {
+        matiere = 'Anglais';
+      } else if (matiere == 'Anglais') {
+        matiere = 'Français';
+      }
     }
-    final lecon = widget.initiale.lecon.copyWith(
+    var lecon = widget.initiale.lecon.copyWith(
       titre: titre,
       code: _code.text,
       dictee: DicteeModel(
@@ -181,10 +233,29 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
             : jourLocal(DateTime.now()),
       ),
     );
-    Navigator.pop(context, LeconImportee(matiere, lecon));
+    if (!widget.complet) {
+      Navigator.pop(context, LeconImportee(matiere, lecon));
+      return;
+    }
+    final niveau = _niveau.text.trim();
+    lecon = LessonModel(
+      titre: lecon.titre,
+      niveau: niveau.isEmpty ? 'CE2' : niveau,
+      succes: _succes.text.trim().isEmpty ? null : _succes.text.trim(),
+      code: lecon.code,
+      dictee: lecon.dictee,
+      astuces: lecon.astuces,
+      exercices: lecon.exercices,
+      quiz: lecon.quiz,
+    );
+    Navigator.pop(context, ResultatEdition(LeconImportee(matiere, lecon)));
   }
 
   Future<void> _abandonner() async {
+    if (widget.complet && _signature() == _signatureDepart) {
+      Navigator.pop(context);
+      return;
+    }
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -303,7 +374,15 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
       },
       child: Scaffold(
         backgroundColor: LaboPalette.paper,
-        appBar: AppBar(title: const Text('Vérifier la dictée')),
+        appBar: AppBar(
+          title: Text(
+            widget.complet ? 'Modifier la dictée' : 'Vérifier la dictée',
+          ),
+          actions: [
+            if (widget.complet)
+              TextButton(onPressed: _abandonner, child: const Text('Annuler')),
+          ],
+        ),
         body: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
@@ -320,6 +399,11 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
                   const SizedBox(height: 12),
                   _champ(_titre, 'Titre', key: const Key('titre_dictee')),
                   _champ(_code, 'Code de la fiche (ex : G6, Num4)'),
+                  if (widget.complet) ...[
+                    _champ(_matiere, 'Matière'),
+                    _champ(_niveau, 'Niveau (ex : CE2, CM1)'),
+                    _champ(_succes, 'Badge : emoji puis nom'),
+                  ],
                   DropdownButton<String>(
                     value: _langue,
                     items: const [

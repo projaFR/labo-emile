@@ -10,7 +10,7 @@ import 'memoire.dart';
 /// (`custom_lessons`), mémoire par question (`memoire_v1`), réglages (sons,
 /// vibrations, chrono), `seance_vus_*`, `cartes_diamant_*`,
 /// `derniere_lecon_importee`, `revision_diamants_jour`, leçons de base
-/// supprimées, questions masquées et renommages.
+/// supprimées, questions masquées, renommages et corrections de questions.
 /// EXCLU : le code parent (`parent_pin`) et tout ce qui n'est pas listé ici.
 /// Le niveau est calculé à partir des diamants ; le combo n'est pas conservé
 /// (il repart de zéro à chaque lancement).
@@ -34,6 +34,7 @@ const Map<String, _Type> _clesFixes = {
   'deleted_initial_lessons': _Type.listeTextes,
   'questions_masquees_v1': _Type.listeTextes,
   'renommages_lecons_v1': _Type.texte,
+  'corrections_questions_v1': _Type.texte,
 };
 
 /// (préfixe ou suffixe, type) des clés dont le nom contient un titre de leçon.

@@ -368,6 +368,28 @@ class Memoire {
     }
   }
 
+  /// Fait suivre les questions corrigées : (ancienne clé, nouvelle), la
+  /// nouvelle étant vide pour « repartir à zéro ». Une ancienne clé qu'une
+  /// question porte encore ([presentes]) garde son état, qui est seulement
+  /// copié.
+  void appliquerCorrections(
+    List<(String, String)> deplacements,
+    Set<String> presentes,
+  ) {
+    final avant = Map<String, EtatQuestion>.from(_etats);
+    for (final (de, _) in deplacements) {
+      if (!presentes.contains(de)) _etats.remove(de);
+    }
+    for (final (de, vers) in deplacements) {
+      final deplace = avant[de];
+      if (vers.isEmpty || deplace == null) continue;
+      final present = _etats[vers];
+      _etats[vers] = present == null
+          ? deplace
+          : meilleurEtat(present, deplace);
+    }
+  }
+
   /// Efface toute la mémoire.
   void reinitialiser() => _etats.clear();
 

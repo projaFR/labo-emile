@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data/database.dart';
 import '../logic/accueil_logic.dart';
 import '../logic/dictee_logic.dart';
+import '../logic/edition_logic.dart';
 import '../logic/lecon_json_logic.dart';
 import '../logic/memoire.dart';
 import '../logic/parcours_logic.dart';
@@ -27,6 +28,7 @@ import 'aujourdhui_view.dart';
 import 'dictee_edition_view.dart';
 import 'dictee_hub_screen.dart';
 import 'dictee_seance_screen.dart';
+import 'edition_lecon_view.dart';
 import 'import_lecon_view.dart';
 import 'lecon_hub_screen.dart';
 import 'lecons_view.dart';
@@ -577,11 +579,24 @@ class _HomeScreenState extends State<HomeScreen> {
   void _ouvrirHub(LeconRef r) {
     if (_navEnCours) return; // un 2e appui rapide n'ouvre pas deux pages
     _navEnCours = true;
+    var courante = r; // change après une modification faite depuis la page
     Navigator.of(context)
         .push(
           RouteRapide(
-            builder: (_) => r.lecon.estDictee
-                ? DicteeHubScreen(
+            builder: (_) => StatefulBuilder(
+              builder: (hubContext, majHub) {
+                final r = courante;
+                Future<void> modifier() async {
+                  final nouvelle = await _modifierAvecCode(r);
+                  if (nouvelle != null && hubContext.mounted) {
+                    majHub(() => courante = nouvelle);
+                  }
+                }
+
+                return r.lecon.estDictee
+                    ? DicteeHubScreen(
+                    key: ObjectKey(r.lecon),
+                    onModifier: modifier,
                     lecon: r,
                     etoiles: () => _etoilesDe(r.lecon.titre),
                     memoire: () => _memoire,
@@ -590,13 +605,17 @@ class _HomeScreenState extends State<HomeScreen> {
                     horloge: widget.horloge,
                   )
                 : LeconHubScreen(
+                    key: ObjectKey(r.lecon),
+                    onModifier: modifier,
                     lecon: r,
                     etoiles: () => _etoilesDe(r.lecon.titre),
                     maitrise: () => maitriseLecon(_memoire, r.lecon),
                     nbARevoir: () => nbARevoirLecon(_memoire, r.lecon),
                     lancer: (etapes, {required complet}) =>
                         _lancerParcours(r, etapes, complet: complet),
-                  ),
+                  );
+              },
+            ),
           ),
         )
         .then((_) {
@@ -707,33 +726,203 @@ class _HomeScreenState extends State<HomeScreen> {
     LaboSyncService().signalerChangementLocal();
   }
 
-  /// Corriger une dictée déjà enregistrée (depuis l'Espace Parent).
-  Future<void> _corrigerDictee(String titre) async {
-    Navigator.pop(context); // ferme l'Espace Parent
-    final trouvees = _toutes.where(
-      (r) => r.lecon.titre == titre && r.lecon.estDictee,
-    );
-    if (trouvees.isEmpty) return;
-    final ancienne = trouvees.first;
-    final res = await Navigator.of(context).push<LeconImportee>(
+  // ── Modification d'une leçon ─────────────────────────────────────────────
+  /// Depuis la liste ou la page d'une leçon : code parent d'abord.
+  Future<LeconRef?> _modifierAvecCode(LeconRef r) async {
+    final ok = await demanderCodeParent(context);
+    if (!ok || !mounted) return null;
+    return _modifierLecon(r);
+  }
+
+  /// Ouvre l'écran de modification puis enregistre. Renvoie la leçon
+  /// enregistrée, ou null si rien n'a changé.
+  Future<LeconRef?> _modifierLecon(LeconRef r) async {
+    final titre = r.lecon.titre;
+    final autres = {
+      for (final x in _toutes)
+        if (x.lecon.titre != titre) x.lecon.titre,
+    };
+    await MemoireService().charger();
+    await QuestionsMasqueesService().charger();
+    if (!mounted) return null;
+    final res = await Navigator.of(context).push<ResultatEdition>(
       MaterialPageRoute(
-        builder: (_) => DicteeEditionView(
-          initiale: LeconImportee(ancienne.matiere, ancienne.lecon),
-          titresInterdits: {
-            for (final r in _toutes)
-              if (r.lecon.titre != titre) r.lecon.titre,
-          },
-        ),
+        builder: (_) => r.lecon.estDictee
+            ? DicteeEditionView(
+                initiale: LeconImportee(r.matiere, r.lecon),
+                titresInterdits: autres,
+                complet: true,
+              )
+            : EditionLeconView(
+                initiale: LeconImportee(r.matiere, r.lecon),
+                titresInterdits: autres,
+                suivies: {
+                  ..._memoire.etats.keys,
+                  ...QuestionsMasqueesService().masquees,
+                },
+              ),
       ),
     );
-    if (res == null || !mounted) return;
-    final nouveau = res.lecon.titre;
-    if (nouveau != titre) {
-      // Étoiles, mots découverts et synchro suivent le nouveau titre.
-      await _renommerLecon(titre, nouveau);
-      if (!mounted) return;
+    if (res == null || !mounted) return null;
+
+    // La synchro a pu changer la leçon pendant la modification.
+    String contenu(LeconRef x) =>
+        '${x.matiere}\n${jsonEncode(x.lecon.toJson())}';
+    LeconRef? actuelle;
+    for (final x in _toutes) {
+      if (x.lecon.titre == titre) actuelle = x;
     }
-    _surImport(res.matiere, res.lecon);
+    if (actuelle == null || contenu(actuelle) != contenu(r)) {
+      final garder = await _confirmerEcrasement(titre);
+      if (!garder || !mounted) return null;
+    }
+    final nouveau = res.importee.lecon.titre;
+    if (nouveau != titre &&
+        titreDejaPris(nouveau, [
+          for (final x in _toutes)
+            if (x.lecon.titre != titre) x.lecon.titre,
+        ])) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Une autre leçon porte déjà ce titre.'),
+          backgroundColor: LaboPalette.rouge,
+        ),
+      );
+      return null;
+    }
+    return _enregistrerModification(r, res);
+  }
+
+  Future<bool> _confirmerEcrasement(String titre) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('La leçon a changé entre-temps'),
+        content: Text(
+          '« $titre » a été modifiée ailleurs pendant ta correction. '
+          'Enregistrer ta version à la place ?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('ABANDONNER'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('ENREGISTRER'),
+          ),
+        ],
+      ),
+    );
+    return ok ?? false;
+  }
+
+  /// Remplace la leçon [ancienne] par sa version modifiée : tout ce qui dépend
+  /// du titre et du texte des questions suit, ici et sur les autres appareils.
+  Future<LeconRef?> _enregistrerModification(
+    LeconRef ancienne,
+    ResultatEdition res,
+  ) async {
+    final avant = ancienne.lecon;
+    final apres = res.importee.lecon;
+    final ancienTitre = avant.titre;
+    final titre = apres.titre;
+    final matiere = res.importee.matiere;
+    final renommee = titre != ancienTitre;
+    final deplacee = matiere != ancienne.matiere;
+    if (!deplacee &&
+        jsonEncode(apres.toJson()) == jsonEncode(avant.toJson())) {
+      return null;
+    }
+    final changements = changementsDeCles(
+      avant,
+      apres,
+      origines: res.origines,
+      aZero: res.aZero,
+    );
+    final le = DateTime.now().toUtc().toIso8601String();
+
+    await LaboSyncService().modifierLecons(() async {
+      setState(() {
+        _cacheQuestions = null;
+        var place = false;
+        for (final m in _database.keys.toList()) {
+          final liste = _database[m]!;
+          final i = liste.indexWhere((l) => l.titre == ancienTitre);
+          if (i < 0) continue;
+          if (m == matiere && !place) {
+            liste[i] = apres;
+            place = true;
+          } else {
+            liste.removeAt(i);
+          }
+        }
+        if (!place) _database.putIfAbsent(matiere, () => []).add(apres);
+        _database.removeWhere((_, liste) => liste.isEmpty);
+        if (_matiereFiltre != null && !_database.containsKey(_matiereFiltre)) {
+          _matiereFiltre = null;
+        }
+        if (renommee) {
+          final etoiles = _lessonsRewards.remove(ancienTitre);
+          if (etoiles != null) _lessonsRewards[titre] = etoiles;
+          final rang = _rangsBadgesConnus.remove(ancienTitre);
+          if (rang != null) _rangsBadgesConnus[titre] = rang;
+          if (_derniereImportee == ancienTitre) _derniereImportee = titre;
+          final motsVus = _motsVus.remove(ancienTitre);
+          if (motsVus != null) _motsVus[titre] = motsVus;
+        }
+      });
+
+      final prefs = await SharedPreferences.getInstance();
+      // Noté en premier : la synchro fera suivre ce qui reste sous l'ancien
+      // titre ou l'ancien texte.
+      if (renommee) {
+        await _annulerRenommage(prefs, titre);
+        final renommages = lireRenommages(prefs.getString(kCleRenommages));
+        renommages[ancienTitre] = Renommage(titre, le, {
+          for (final (de, vers) in changements)
+            if (vers.isNotEmpty) de: vers,
+        });
+        await prefs.setString(kCleRenommages, ecrireRenommages(renommages));
+      }
+      if (changements.isNotEmpty) {
+        final corrections = lireCorrections(prefs.getString(kCleCorrections));
+        for (final (de, vers) in changements) {
+          corrections[de] = Correction(vers, le);
+        }
+        await prefs.setString(kCleCorrections, ecrireCorrections(corrections));
+      }
+      await _noterBaseRetiree(prefs, ancienTitre);
+      if (renommee) await _deplacerClesDuTitre(prefs, ancienTitre, titre);
+
+      final presentes = clesDesLecons([for (final x in _toutes) x.lecon]);
+      await MemoireService().appliquerCorrections(changements, presentes);
+      await QuestionsMasqueesService().appliquerCorrections(
+        changements,
+        presentes,
+      );
+      await _saveCustomLessons();
+      if (renommee || deplacee) {
+        LaboSyncService().signalerSuppressionLecon(
+          ancienne.matiere,
+          ancienTitre,
+        );
+      }
+      LaboSyncService().signalerChangementLocal(
+        matiereAjoutee: matiere,
+        titreAjoute: titre,
+      );
+    });
+    if (!mounted) return null;
+    setState(() => _cacheQuestions = null);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('✅ Leçon « $titre » enregistrée.'),
+        backgroundColor: LaboPalette.good,
+        duration: const Duration(seconds: 3),
+      ),
+    );
+    return LeconRef(matiere, apres);
   }
 
   void _continuerLeconDuSoir() {
@@ -869,48 +1058,11 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  Future<void> _renommerLecon(String ancienTitre, String nouveauTitre) async {
-    final propre = nouveauTitre.trim();
-    if (propre.isEmpty || propre == ancienTitre) return;
-    String? matiereTrouvee;
-    var etaitDeBase = false;
-    final cles = <String, String>{};
-    setState(() {
-      _cacheQuestions = null;
-      for (final m in _database.keys) {
-        final liste = _database[m]!;
-        for (var i = 0; i < liste.length; i++) {
-          if (liste[i].titre == ancienTitre) {
-            matiereTrouvee = m;
-            etaitDeBase = _leconsDeBase.contains(liste[i]);
-            cles.addAll(clesRenommees(liste[i], propre));
-            liste[i] = liste[i].copyWith(titre: propre);
-          }
-        }
-      }
-      final etoiles = _lessonsRewards.remove(ancienTitre);
-      if (etoiles != null) _lessonsRewards[propre] = etoiles;
-      final rang = _rangsBadgesConnus.remove(ancienTitre);
-      if (rang != null) _rangsBadgesConnus[propre] = rang;
-      if (_derniereImportee == ancienTitre) _derniereImportee = propre;
-      final motsVus = _motsVus.remove(ancienTitre);
-      if (motsVus != null) _motsVus[propre] = motsVus;
-    });
-    final matiere = matiereTrouvee;
-    if (matiere == null) return;
-
-    final prefs = await SharedPreferences.getInstance();
-    // Noté en premier : la synchro fera suivre ce qui reste sous l'ancien titre.
-    await _annulerRenommage(prefs, propre);
-    final renommages = lireRenommages(prefs.getString(kCleRenommages));
-    renommages[ancienTitre] = Renommage(
-      propre,
-      DateTime.now().toUtc().toIso8601String(),
-      cles,
-    );
-    await prefs.setString(kCleRenommages, ecrireRenommages(renommages));
-    await _noterBaseRetiree(prefs, ancienTitre);
-
+  Future<void> _deplacerClesDuTitre(
+    SharedPreferences prefs,
+    String ancienTitre,
+    String propre,
+  ) async {
     for (final s in ['astuces', 'train', 'quiz']) {
       final v = prefs.getBool('${ancienTitre}_star_$s');
       if (v != null) {
@@ -935,16 +1087,6 @@ class _HomeScreenState extends State<HomeScreen> {
     if (prefs.getString('derniere_lecon_importee') == ancienTitre) {
       await prefs.setString('derniere_lecon_importee', propre);
     }
-    await MemoireService().migrer(cles);
-    await QuestionsMasqueesService().migrer(cles);
-    await _saveCustomLessons();
-    if (!etaitDeBase) {
-      LaboSyncService().signalerSuppressionLecon(matiere, ancienTitre);
-    }
-    LaboSyncService().signalerChangementLocal(
-      matiereAjoutee: matiere,
-      titreAjoute: propre,
-    );
   }
 
   void _remplacerLecon(String titre) {
@@ -1067,9 +1209,16 @@ class _HomeScreenState extends State<HomeScreen> {
         },
         titresLecons: [for (final r in _toutes) r.lecon.titre],
         onDeleteLesson: _supprimerLecon,
-        onRenameLesson: _renommerLecon,
+        onModifyLesson: (titre) {
+          Navigator.pop(context); // ferme l'Espace Parent
+          for (final r in _toutes) {
+            if (r.lecon.titre == titre) {
+              _modifierLecon(r);
+              break;
+            }
+          }
+        },
         onReplaceLesson: _remplacerLecon,
-        onEditDictee: _corrigerDictee,
         onNiveauChanged: () => setState(() {}),
       ),
     );
@@ -1143,6 +1292,7 @@ class _HomeScreenState extends State<HomeScreen> {
             memoire: _memoire,
           ),
           onOuvrir: _ouvrirHub,
+          onModifier: _modifierAvecCode,
           onAjouter: _ajouterLecon,
           onParent: _ouvrirParent,
           syncConfiguree: sync.estConfigure,

@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/database.dart';
+import '../logic/edition_logic.dart';
 import '../logic/renommage_logic.dart';
 import '../logic/sync_logic.dart';
 import '../models/lesson_model.dart';
@@ -60,6 +61,24 @@ class LaboSyncService extends ChangeNotifier {
   bool _relancer = false;
   Timer? _debounce;
   Future<void> _metaQueue = Future.value();
+
+  /// Compte les modifications de leçons : une synchro commencée avant ne doit
+  /// pas réécrire ce qu'elle avait lu.
+  int _generation = 0;
+  Future<void> _verrou = Future.value();
+
+  /// Enregistre une modification de leçon à l'abri de la synchro : elle attend
+  /// la fin de [action], et une synchro déjà en route recommence.
+  Future<void> modifierLecons(Future<void> Function() action) async {
+    _generation++;
+    final fin = Completer<void>();
+    _verrou = fin.future;
+    try {
+      await action();
+    } finally {
+      fin.complete();
+    }
+  }
 
   EtatSyncLabo get etat => _etat;
   String? get erreur => _erreur;
@@ -419,6 +438,7 @@ class LaboSyncService extends ChangeNotifier {
 
   Future<bool> synchroniserMaintenant() async {
     await initialiser();
+    await _verrou;
     await _metaQueue;
     final cfg = _auth.config;
     if (cfg == null) return false;
@@ -470,15 +490,29 @@ class LaboSyncService extends ChangeNotifier {
 
   Future<bool> _executerSynchro(LaboFirestoreClient client) async {
     final prefs = await SharedPreferences.getInstance();
-    var meta = await _lireMeta(prefs);
+    final generation = _generation;
 
     // 1. Synchronisation des leçons (`labo_lecons`).
-    final localesCustom = _lireCustomLessons(prefs);
     final docsLecons = await client.listerCollection('labo_lecons');
+    // Lu après le réseau, pour partir de l'état le plus récent.
+    await _metaQueue;
+    var leconsLues = prefs.getString('custom_lessons');
+    final meta = await _lireMeta(prefs);
+    final localesCustom = _lireCustomLessons(prefs);
     final distantes = <String, LeconSyncDistante>{};
     for (final e in docsLecons.entries) {
       final parsed = LeconSyncDistante.tryFromFirestoreFields(e.key, e.value);
       if (parsed != null) distantes[e.key] = parsed;
+    }
+
+    // Vrai si les leçons ont changé ici depuis leur lecture : on n'écrit alors
+    // plus rien d'après cette lecture, et la synchro recommence.
+    bool perimee() {
+      final p =
+          generation != _generation ||
+          prefs.getString('custom_lessons') != leconsLues;
+      if (p) _relancer = true;
+      return p;
     }
 
     final titresBase = {
@@ -499,43 +533,52 @@ class LaboSyncService extends ChangeNotifier {
     );
 
     for (final item in resLecons.aEnvoyer) {
+      if (perimee()) return false;
       await client.ecrireDocument(
         'labo_lecons/${item.id}',
         item.toFirestoreFields(),
       );
-      meta.modifsLocales.remove(item.id);
     }
 
-    meta.suppressionsLocales = resLecons.suppressionsRestantes;
+    await _metaQueue;
+    if (perimee()) return false;
+    final metaLecons = await _lireMeta(prefs);
+    for (final item in resLecons.aEnvoyer) {
+      metaLecons.modifsLocales.remove(item.id);
+    }
+    metaLecons.suppressionsLocales = resLecons.suppressionsRestantes;
+    await _ecrireMeta(metaLecons, prefs);
     if (resLecons.modifieLocalement) {
       await _ecrireCustomLessons(prefs, resLecons.localesFusionnees);
+      leconsLues = prefs.getString('custom_lessons');
     }
 
     // 2. Synchronisation de la progression (`labo_progression/emile`).
-    await MemoireService().charger();
-    // Relire les métadonnées au cas où l'utilisateur aurait modifié entre-temps.
-    final metaFraiche = await _lireMeta(prefs);
-    metaFraiche.suppressionsLocales = meta.suppressionsLocales;
-    metaFraiche.modifsLocales = meta.modifsLocales;
-    meta = metaFraiche;
-
-    final progLocale = _construireProgressionLocale(prefs, meta);
     final docProg = await client.lireDocument('labo_progression/emile');
+    await MemoireService().charger();
+    await _metaQueue;
+    if (perimee()) return resLecons.modifieLocalement;
+    // Métadonnées relues au cas où l'utilisateur aurait modifié entre-temps.
+    final metaFraiche = await _lireMeta(prefs);
+    final progLocale = _construireProgressionLocale(prefs, metaFraiche);
     final progDistante = ProgressionSync.tryFromJsonString(
       docProg?['json'] as String?,
     );
 
+    final lecons = [
+      for (final liste in resLecons.localesFusionnees.values) ...liste,
+    ];
     final resProg = fusionnerProgression(
       progLocale,
       progDistante,
-      titresLecons: {
-        for (final liste in resLecons.localesFusionnees.values)
-          for (final l in liste) l.titre,
-      },
+      titresLecons: {for (final l in lecons) l.titre},
       titresBase: titresBase,
+      lecons: lecons,
+      leconsBase: [for (final liste in InitialDatabase.data.values) ...liste],
     );
     if (resProg.modifieLocalement) {
-      await _appliquerProgressionLocale(prefs, resProg.fusionnee, meta);
+      await _appliquerProgressionLocale(prefs, resProg.fusionnee, metaFraiche);
+      await _ecrireMeta(metaFraiche, prefs);
     }
     if (resProg.doitEnvoyer) {
       final now = DateTime.now().toUtc().toIso8601String();
@@ -544,7 +587,6 @@ class LaboSyncService extends ChangeNotifier {
         'modifieLe': now,
       });
     }
-    await _ecrireMeta(meta, prefs);
 
     return resLecons.modifieLocalement || resProg.modifieLocalement;
   }
@@ -628,6 +670,7 @@ class LaboSyncService extends ChangeNotifier {
       questionsMasquees:
           prefs.getStringList(QuestionsMasqueesService.kCle) ?? const [],
       renommages: lireRenommages(prefs.getString(kCleRenommages)),
+      corrections: lireCorrections(prefs.getString(kCleCorrections)),
     );
   }
 
@@ -671,6 +714,10 @@ class LaboSyncService extends ChangeNotifier {
 
     if (p.renommages.isNotEmpty) {
       await prefs.setString(kCleRenommages, ecrireRenommages(p.renommages));
+    }
+
+    if (p.corrections.isNotEmpty) {
+      await prefs.setString(kCleCorrections, ecrireCorrections(p.corrections));
     }
 
     await prefs.setString(MemoireService.kCle, p.memoireJson);

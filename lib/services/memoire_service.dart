@@ -73,10 +73,13 @@ class MemoireService extends ChangeNotifier {
     onModification?.call();
   }
 
-  /// Fait suivre la mémoire d'une leçon renommée.
-  Future<void> migrer(Map<String, String> cles) async {
+  /// Fait suivre la mémoire des questions modifiées.
+  Future<void> appliquerCorrections(
+    List<(String, String)> deplacements,
+    Set<String> presentes,
+  ) async {
     await charger();
-    memoire.migrerCles(cles);
+    memoire.appliquerCorrections(deplacements, presentes);
     notifyListeners();
     await _sauver();
   }
@@ -89,6 +92,11 @@ class MemoireService extends ChangeNotifier {
     notifyListeners();
     await _sauver();
   }
+
+  /// Les tests changent de zone d'un cas à l'autre : la file d'écriture doit
+  /// repartir de zéro.
+  @visibleForTesting
+  void viderFileEcriture() => _ecriture = Future.value();
 
   Future<void> _sauver() {
     _ecriture = _ecriture.then((_) async {

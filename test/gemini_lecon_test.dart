@@ -211,6 +211,26 @@ void main() {
       );
     });
 
+    test('402 : crédit épuisé, message clair', () async {
+      final client = MockClient((_) async => http.Response('{}', 402));
+      await expectLater(
+        () => genererLeconDepuisPhotos(
+          apiKey: 'AIza123',
+          photos: [photo],
+          client: client,
+        ),
+        throwsA(
+          isA<ErreurGeminiLecon>().having(
+            (e) => e.message,
+            'message',
+            contains(
+              'Crédit épuisé sur le compte de facturation lié à cette clé',
+            ),
+          ),
+        ),
+      );
+    });
+
     http.Response ok() => http.Response.bytes(
       utf8.encode(
         jsonEncode({

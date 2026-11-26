@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../logic/edition_logic.dart';
 import 'labo_sync_service.dart';
 
 /// Questions signalées/masquées par le parent (ex. erreur de l'IA).
@@ -37,11 +38,15 @@ class QuestionsMasqueesService extends ChangeNotifier {
     await _enregistrer();
   }
 
-  /// Fait suivre les questions masquées d'une leçon renommée.
-  Future<void> migrer(Map<String, String> cles) async {
+  /// Fait suivre le masquage des questions modifiées.
+  Future<void> appliquerCorrections(
+    List<(String, String)> deplacements,
+    Set<String> presentes,
+  ) async {
     await charger();
-    if (!cles.keys.any(_masquees.contains)) return;
-    _masquees = {for (final c in _masquees) cles[c] ?? c};
+    final apres = corrigerMasquees(_masquees, deplacements, presentes);
+    if (setEquals(apres, _masquees)) return;
+    _masquees = apres;
     await _enregistrer();
   }
 

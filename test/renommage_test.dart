@@ -137,7 +137,10 @@ void main() {
     });
     await _lancer(tester);
     final parent = await _espaceParent(tester);
-    await parent.onRenameLesson!(kBase, nouveau);
+    parent.onModifyLesson!(kBase);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('titre_lecon')), nouveau);
+    await tester.tap(find.byKey(const Key('enregistrer_lecon')));
     await tester.pumpAndSettle();
     await _fermer(tester);
 

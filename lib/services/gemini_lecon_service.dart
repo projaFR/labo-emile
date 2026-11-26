@@ -749,6 +749,13 @@ _EchecEssai? _echecHttp(int statut, String body, {bool premier = true}) {
     );
   }
   return switch (statut) {
+    402 => const _EchecEssai(
+      '402',
+      'Crédit épuisé sur le compte de facturation lié à cette clé '
+          '(erreur 402).',
+      85,
+      arret: true,
+    ),
     403 => const _EchecEssai(
       '403',
       'Ce modèle Gemini n’est pas autorisé pour cette clé (erreur 403).',

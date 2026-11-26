@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../models/lesson_model.dart';
+import 'edition_logic.dart';
 import 'memoire.dart';
 import 'renommage_logic.dart';
 
@@ -361,6 +362,9 @@ class ProgressionSync {
   /// Leçons renommées, par ancien titre.
   final Map<String, Renommage> renommages;
 
+  /// Questions dont la clé a changé, par ancienne clé (depuis 2.0.24).
+  final Map<String, Correction> corrections;
+
   const ProgressionSync({
     required this.diamants,
     required this.diamantsModifieLe,
@@ -374,6 +378,7 @@ class ProgressionSync {
     this.leconsBaseSupprimees = const [],
     this.questionsMasquees = const [],
     this.renommages = const {},
+    this.corrections = const {},
   });
 
   String toJsonString() {
@@ -398,6 +403,8 @@ class ProgressionSync {
       if (baseSuppr.isNotEmpty) 'leconsBaseSupprimees': baseSuppr,
       if (masquees.isNotEmpty) 'questionsMasquees': masquees,
       if (renommages.isNotEmpty) 'renommages': renommagesEnJson(renommages),
+      if (corrections.isNotEmpty)
+        'corrections': correctionsEnJson(corrections),
     });
   }
 
@@ -470,6 +477,7 @@ class ProgressionSync {
         leconsBaseSupprimees: baseSuppr,
         questionsMasquees: masquees,
         renommages: renommagesDepuis(m['renommages']),
+        corrections: correctionsDepuis(m['corrections']),
       );
     } catch (_) {
       return null;
@@ -511,13 +519,17 @@ DateTime? _analyserDateSimple(String s) {
   );
 }
 
-/// Fait suivre à [p] les leçons renommées. Un ancien titre porté par une leçon
+/// Fait suivre à [p] les leçons renommées, puis les questions modifiées (dont
+/// aucune leçon présente ne porte plus l'ancienne clé). Un ancien titre porté par une leçon
 /// présente ([titresLecons], ou leçon de base non supprimée) n'est pas touché.
 ProgressionSync appliquerRenommages(
   ProgressionSync p,
   Map<String, Renommage> renommages, {
   Set<String> titresLecons = const {},
   Set<String> titresBase = const {},
+  Map<String, Correction> corrections = const {},
+  Iterable<LessonModel> lecons = const [],
+  Iterable<LessonModel> leconsBase = const [],
   Horloge? horloge,
 }) {
   final supprimees = p.leconsBaseSupprimees.toSet();
@@ -554,6 +566,18 @@ ProgressionSync appliquerRenommages(
     if (derniere == de) derniere = r.vers;
   }
 
+  var masqueesFinales = masquees;
+  if (corrections.isNotEmpty) {
+    final presentes = clesDesLecons([
+      ...lecons,
+      for (final l in leconsBase)
+        if (!supprimees.contains(l.titre)) l,
+    ]);
+    final deplacements = deplacementsSelon(corrections, presentes);
+    lecture.memoire.appliquerCorrections(deplacements, presentes);
+    masqueesFinales = corrigerMasquees(masquees, deplacements, presentes);
+  }
+
   return ProgressionSync(
     diamants: p.diamants,
     diamantsModifieLe: p.diamantsModifieLe,
@@ -568,8 +592,9 @@ ProgressionSync appliquerRenommages(
         ? p.memoireJson
         : lecture.memoire.toJsonString(),
     leconsBaseSupprimees: p.leconsBaseSupprimees,
-    questionsMasquees: masquees.toList()..sort(),
+    questionsMasquees: masqueesFinales.toList()..sort(),
     renommages: renommages,
+    corrections: corrections,
   );
 }
 
@@ -579,6 +604,8 @@ ResultatFusionProgression fusionnerProgression(
   Horloge? horloge,
   Set<String> titresLecons = const {},
   Set<String> titresBase = const {},
+  Iterable<LessonModel> lecons = const [],
+  Iterable<LessonModel> leconsBase = const [],
 }) {
   final choix = _choisirProgression(locale, distante, horloge: horloge);
   // Les renommages des deux côtés sont toujours gardés, même après une remise
@@ -587,12 +614,19 @@ ResultatFusionProgression fusionnerProgression(
     locale.renommages,
     distante?.renommages ?? const {},
   );
-  if (renommages.isEmpty) return choix;
+  final corrections = fusionnerCorrections(
+    locale.corrections,
+    distante?.corrections ?? const {},
+  );
+  if (renommages.isEmpty && corrections.isEmpty) return choix;
   final fusionnee = appliquerRenommages(
     choix.fusionnee,
     renommages,
     titresLecons: titresLecons,
     titresBase: titresBase,
+    corrections: corrections,
+    lecons: lecons,
+    leconsBase: leconsBase,
     horloge: horloge,
   );
   final json = fusionnee.toJsonString();

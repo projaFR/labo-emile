@@ -20,6 +20,9 @@ class LeconHubScreen extends StatefulWidget {
   lancer;
   final Memoire? memoire;
 
+  /// « Modifier la leçon » (protégé par le code parent).
+  final VoidCallback? onModifier;
+
   const LeconHubScreen({
     super.key,
     required this.lecon,
@@ -28,6 +31,7 @@ class LeconHubScreen extends StatefulWidget {
     required this.nbARevoir,
     required this.lancer,
     this.memoire,
+    this.onModifier,
   });
 
   @override
@@ -65,6 +69,14 @@ class _LeconHubScreenState extends State<LeconHubScreen> {
         backgroundColor: Theme.of(context).colorScheme.primary,
         iconTheme: const IconThemeData(color: Colors.white),
         centerTitle: true,
+        actions: [
+          if (widget.onModifier != null)
+            IconButton(
+              tooltip: 'Modifier la leçon',
+              onPressed: widget.onModifier,
+              icon: const Icon(Icons.edit),
+            ),
+        ],
       ),
       body: Center(
         child: ConstrainedBox(

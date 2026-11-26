@@ -18,8 +18,11 @@ Les collections du Labo sont **complètement séparées** des collections de **R
    - `supprimee` (boolean) : `true` si la leçon a été supprimée dans l'Espace Parent (pour propager la suppression sans ressusciter la leçon sur l'autre appareil).
 
 2. **`labo_progression/emile`** — progression fusionnée d'Émile :
-   - `json` (string) : JSON contenant `diamants`, `diamantsModifieLe`, `resetLe`, `derniereLeconImportee`, `revisionDiamantsJour`, `etoiles`, `cartesDiamant`, `seanceVus`, `memoireJson`, et en option `leconsBaseSupprimees`, `questionsMasquees`, `renommages`.
+   - `json` (string) : JSON contenant `diamants`, `diamantsModifieLe`, `resetLe`, `derniereLeconImportee`, `revisionDiamantsJour`, `etoiles`, `cartesDiamant`, `seanceVus`, `memoireJson`, et en option `leconsBaseSupprimees`, `questionsMasquees`, `renommages`, `corrections`.
    - `renommages` (2.0.20) : `{ancienTitre: {vers, le, cles}}` ; `cles` associe les anciennes clés de questions aux nouvelles. Le plus récent (`le`) gagne, `vers` vide annule. Après fusion, la progression d'un ancien titre qu'aucune leçon ne porte rejoint `vers`.
+   - `corrections` (2.0.24) : `{ancienneCle: {vers, le}}`, une entrée par question dont la clé a changé (texte ou titre modifié) ; `vers` vide = le parent repart à zéro. Le plus récent (`le`) gagne. Après la fusion, la mémoire et le masquage d'une clé **qu'aucune question présente ne porte** rejoignent `vers` (chaînes suivies vers des corrections plus récentes seulement).
+     - Appareils 2.0.18 à 2.0.23 : ils ignorent le champ et le retirent en réécrivant le document (un appareil 2.0.24 le remet). Ils reçoivent la leçon modifiée sans doublon (ancien document `supprimee`). La progression déplacée leur arrive par `memoireJson` une fois qu'un appareil 2.0.24 a synchronisé ; avant, une question au texte corrigé y paraît neuve. L'ancienne clé qu'ils renvoient est de nouveau déplacée (le meilleur état est gardé) ; une question masquée peut ainsi être masquée de nouveau.
+     - 2.0.18 et 2.0.19 ignorent aussi `renommages` : après un changement de titre, étoiles et progression leur arrivent par la même fusion.
    - Une leçon de base notée dans `leconsBaseSupprimees` puis remplacée sous le même titre se synchronise dans `labo_lecons`.
    - `modifieLe` (string) : horodatage ISO-8601 UTC de la dernière mise à jour.
 
@@ -59,7 +62,7 @@ Objet `dictee` :
 
 ### Mémoire des mots (dans `memoireJson`, format inchangé)
 
-Clé d'un mot : empreinte de `dictee␁<langue>␁mot␁<mot normalisé>` ; d'une forme : `dictee␁<langue>␁forme␁<forme normalisée>`. **Le titre n'intervient pas** : renommer ou réimporter une dictée garde la mémoire. Les clés des leçons ordinaires (titre + type + question) ne changent pas. Les mots déjà « découverts » sont dans `seanceVus["<titre>"]` (déjà synchronisé et sauvegardé ; déplacé au renommage).
+Clé d'un mot : empreinte de `dictee␁<langue>␁mot␁<mot normalisé>` ; d'une forme : `dictee␁<langue>␁forme␁<forme normalisée>`. **Le titre n'intervient pas** : renommer ou réimporter une dictée garde la mémoire. Le calcul des clés des leçons ordinaires (titre + type + question) ne change pas ; quand le titre ou le texte est modifié, voir `corrections`. Les mots déjà « découverts » sont dans `seanceVus["<titre>"]` (déjà synchronisé et sauvegardé ; déplacé au renommage).
 
 ### Compatibilité avec les anciennes applis (2.0.19 et avant)
 

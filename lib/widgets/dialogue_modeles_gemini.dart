@@ -15,6 +15,8 @@ String libelleTestModele(TestModeleGemini t) {
   final en = duree == null ? '' : ' en ${dureeLisible(duree)}';
   final etat = switch (t.etat) {
     EtatModeleGemini.disponible => 'Disponible$en',
+    EtatModeleGemini.quota when t.code == '402' =>
+      'Crédit épuisé sur le compte de facturation lié à cette clé',
     EtatModeleGemini.quota => 'Quota épuisé ou payant pour toi',
     EtatModeleGemini.erreur => 'Erreur',
   };

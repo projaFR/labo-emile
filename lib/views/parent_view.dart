@@ -14,7 +14,6 @@ import '../services/questions_masquees_service.dart';
 import '../services/settings_service.dart';
 import '../widgets/dialogue_cle_gemini.dart';
 import '../widgets/dialogue_sync_firebase.dart';
-import 'dictee_edition_view.dart';
 import 'exercise_view.dart';
 
 class ParentView extends StatefulWidget {
@@ -36,12 +35,9 @@ class ParentView extends StatefulWidget {
 
   final List<LeconRef> lecons;
   final Memoire? memoire;
-  final Future<void> Function(String ancienTitre, String nouveauTitre)?
-      onRenameLesson;
+  /// Tout voir et tout modifier d'une leçon enregistrée.
+  final void Function(String titre)? onModifyLesson;
   final void Function(String titre)? onReplaceLesson;
-
-  /// Corriger la liste d'une dictée déjà enregistrée.
-  final void Function(String titre)? onEditDictee;
   final VoidCallback? onNiveauChanged;
 
   const ParentView({
@@ -56,9 +52,8 @@ class ParentView extends StatefulWidget {
     required this.onRestauree,
     this.lecons = const [],
     this.memoire,
-    this.onRenameLesson,
+    this.onModifyLesson,
     this.onReplaceLesson,
-    this.onEditDictee,
     this.onNiveauChanged,
   });
 
@@ -67,16 +62,6 @@ class ParentView extends StatefulWidget {
 }
 
 class _ParentViewState extends State<ParentView> {
-  /// Titres affichés dans le menu : mis à jour ici après un renommage, car la
-  /// feuille ne reçoit pas forcément la nouvelle liste.
-  late List<String> _titres = widget.titresLecons;
-
-  @override
-  void didUpdateWidget(ParentView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _titres = widget.titresLecons;
-  }
-
   late String? _titreASupprimer =
       widget.titresLecons.isEmpty ? null : widget.titresLecons.first;
   late int _diamantsAffiches = widget.currentDiamonds;
@@ -154,50 +139,6 @@ class _ParentViewState extends State<ParentView> {
     ],
     quiz: [],
   );
-
-  Future<void> _renommerLeconDialog() async {
-    final ancien = _titreASupprimer;
-    if (ancien == null || widget.onRenameLesson == null) return;
-    final ctrl = TextEditingController(text: ancien);
-    final nouveau = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text("✏️ Renommer la leçon"),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: "Nouveau titre (ex : Num 7 - Les fractions)",
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text("ANNULER"),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text("ENREGISTRER"),
-          ),
-        ],
-      ),
-    );
-    if (nouveau == null || nouveau.isEmpty || nouveau == ancien) return;
-    // Deux leçons de même titre partageraient leurs étoiles, et l'une des deux
-    // disparaîtrait au prochain lancement.
-    if (titreDejaPris(nouveau, _titres.where((t) => t != ancien))) {
-      _message("Une autre leçon porte déjà ce titre.");
-      return;
-    }
-    await widget.onRenameLesson!(ancien, nouveau);
-    if (!mounted) return;
-    setState(() {
-      _titres = [for (final t in _titres) t == ancien ? nouveau : t];
-      _titreASupprimer = nouveau;
-    });
-    _message("Leçon renommée : « $nouveau ».");
-  }
 
   Future<void> _ouvrirTestExercices() async {
     final choix = await showDialog<LessonModel>(
@@ -1061,7 +1002,7 @@ class _ParentViewState extends State<ParentView> {
               value: _titreASupprimer,
               hint: const Text("Aucune leçon"),
               items: [
-                for (final t in _titres)
+                for (final t in widget.titresLecons)
                   DropdownMenuItem(
                     value: t,
                     child: Text(t, overflow: TextOverflow.ellipsis),
@@ -1070,48 +1011,30 @@ class _ParentViewState extends State<ParentView> {
               onChanged: (v) => setState(() => _titreASupprimer = v),
             ),
             const SizedBox(height: 8),
-            if (widget.onRenameLesson != null ||
-                widget.onReplaceLesson != null) ...[
-              Row(
-                children: [
-                  if (widget.onRenameLesson != null)
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed:
-                            _titreASupprimer == null ? null : _renommerLeconDialog,
-                        icon: const Icon(Icons.edit, size: 18),
-                        label: const Text("Renommer"),
-                      ),
-                    ),
-                  if (widget.onRenameLesson != null &&
-                      widget.onReplaceLesson != null)
-                    const SizedBox(width: 8),
-                  if (widget.onReplaceLesson != null)
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _titreASupprimer == null
-                            ? null
-                            : () => widget.onReplaceLesson!(_titreASupprimer!),
-                        icon: const Icon(Icons.refresh, size: 18),
-                        label: const Text("Remplacer (IA)"),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 8),
-            ],
-            if (widget.onEditDictee != null &&
-                widget.lecons.any(
-                  (r) =>
-                      r.lecon.titre == _titreASupprimer && r.lecon.estDictee,
-                )) ...[
+            if (widget.onModifyLesson != null) ...[
               SizedBox(
                 width: double.infinity,
                 height: 48,
                 child: OutlinedButton.icon(
-                  onPressed: () => widget.onEditDictee!(_titreASupprimer!),
-                  icon: const Icon(Icons.spellcheck),
-                  label: const Text("Corriger la dictée"),
+                  onPressed: _titreASupprimer == null
+                      ? null
+                      : () => widget.onModifyLesson!(_titreASupprimer!),
+                  icon: const Icon(Icons.edit, size: 18),
+                  label: const Text("Modifier la leçon"),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+            if (widget.onReplaceLesson != null) ...[
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: OutlinedButton.icon(
+                  onPressed: _titreASupprimer == null
+                      ? null
+                      : () => widget.onReplaceLesson!(_titreASupprimer!),
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: const Text("Remplacer (IA)"),
                 ),
               ),
               const SizedBox(height: 8),

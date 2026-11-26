@@ -18,6 +18,9 @@ class DicteeHubScreen extends StatefulWidget {
   final Future<void> Function(ActiviteDictee activite) lancer;
   final Horloge horloge;
 
+  /// « Modifier la leçon » (protégé par le code parent).
+  final VoidCallback? onModifier;
+
   const DicteeHubScreen({
     super.key,
     required this.lecon,
@@ -26,6 +29,7 @@ class DicteeHubScreen extends StatefulWidget {
     required this.vus,
     required this.lancer,
     this.horloge = DateTime.now,
+    this.onModifier,
   });
 
   @override

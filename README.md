@@ -7,11 +7,16 @@ Application éducative Flutter (vraie appli Android `fr.thibaut.laboemile`, et P
 ## 📱 Fonctionnalités
 
 ### Dictée de la semaine (2.0.20)
-- **Import** : photo de la feuille (cocher « feuille de dictée »), puis **liste vérifiable** par le parent (mots, catégories, phrases, 6 formes des verbes, règle, code) avant enregistrement. « Corriger la dictée » dans l'Espace Parent.
+- **Import** : photo de la feuille (cocher « feuille de dictée »), puis **liste vérifiable** par le parent (mots, catégories, phrases, 6 formes des verbes, règle, code) avant enregistrement. « Modifier la leçon » pour la corriger.
 - **Parcours** proposé sur l'accueil selon le jour (tout reste accessible) : tant qu'il reste des mots à découvrir, découvrir (regarder, cacher, écrire, vérifier) ; ensuite lundi, mardi, jeudi et vendredi dictée de mots à l'oral (jamais un mot jamais vu), mercredi et samedi verbes, dimanche dictée bilan blanche (après une faute, la phrase reste dans le champ pour la corriger). Séances de 12 mots, 9 formes ou 5 phrases au plus.
 - **Correction** lettre par lettre (accents et apostrophes comptent ; majuscules, ponctuation et espaces en trop non), 2e essai avec indice, puis le bon mot à réécrire.
 - **Mémoire** : boîtes 1-2-4-8-16 jours par mot et par forme ; quelques mots des semaines passées reviennent.
 - **Voix**, sans plugin : navigateur (web et iPad), TextToSpeech (Android, canal natif dans `MainActivity`), System.Speech lancé par PowerShell (Windows, texte transmis codé par variable d'environnement). Sans voix de la langue : message clair.
+
+### Modifier une leçon (2.0.24)
+- Bouton crayon dans la liste, sur la page d'une leçon et « Modifier la leçon » dans l'Espace Parent (code parent).
+- Tout se voit et se modifie : titre, code, matière, niveau, badge, astuces, exercices (tous les champs), quiz ; ajouter, supprimer, monter, descendre. Les dictées ouvrent l'écran de vérification, complété.
+- La progression d'Émile suit une faute corrigée, un déplacement ou un changement de titre. Si le texte d'une question déjà travaillée change beaucoup (nombres différents ou plus de 40 % des lettres), le parent choisit de repartir à zéro. Dans une dictée, un mot dont l'orthographe change est à redécouvrir.
 
 ### Nouveautés de la version 2.0
 - **🌙 Leçon du soir** : l'onglet « Aujourd'hui » propose la leçon à faire et un bouton « Commencer / Continuer »

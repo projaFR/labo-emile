@@ -17,6 +17,7 @@ class LeconsView extends StatefulWidget {
   final BadgeLecon Function(LeconRef)? badgeDe;
 
   final ValueChanged<LeconRef> onOuvrir;
+  final ValueChanged<LeconRef>? onModifier;
   final VoidCallback onAjouter;
   final VoidCallback onParent;
   final VoidCallback? onSynchroniser;
@@ -34,6 +35,7 @@ class LeconsView extends StatefulWidget {
     required this.nbARevoirDe,
     this.badgeDe,
     required this.onOuvrir,
+    this.onModifier,
     required this.onAjouter,
     required this.onParent,
     this.onSynchroniser,
@@ -221,6 +223,9 @@ class _LeconsViewState extends State<LeconsView> {
                 ? widget.badgeDe!(r)
                 : badgePourLecon(r, widget.etoilesDe(r.lecon.titre)),
             onTap: () => widget.onOuvrir(r),
+            onModifier: widget.onModifier == null
+                ? null
+                : () => widget.onModifier!(r),
           ),
       ],
     );
@@ -234,6 +239,7 @@ class _LigneLecon extends StatelessWidget {
   final int nbARevoir;
   final BadgeLecon badge;
   final VoidCallback onTap;
+  final VoidCallback? onModifier;
 
   const _LigneLecon({
     required this.ref,
@@ -242,6 +248,7 @@ class _LigneLecon extends StatelessWidget {
     required this.nbARevoir,
     required this.badge,
     required this.onTap,
+    this.onModifier,
   });
 
   @override
@@ -300,6 +307,17 @@ class _LigneLecon extends StatelessWidget {
                         "⭐ $n/3",
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
+                      if (onModifier != null)
+                        IconButton(
+                          tooltip: 'Modifier la leçon',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: onModifier,
+                          icon: const Icon(
+                            Icons.edit,
+                            size: 20,
+                            color: LaboPalette.muted,
+                          ),
+                        ),
                     ],
                   ),
                   const SizedBox(height: 8),
