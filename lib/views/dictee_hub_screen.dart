@@ -126,6 +126,7 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                     padding: const EdgeInsets.all(14),
                     child: TexteMaths(
                       '📏 ${d.regle}',
+                      dessinerTout: true,
                       style: const TextStyle(fontSize: 15),
                     ),
                   ),

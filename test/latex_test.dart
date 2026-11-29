@@ -148,6 +148,52 @@ void main() {
       expect(reparerEchappementsLatex(correct), correct);
     });
 
+    test('virgule {,} : affichée et tapée « 3,5 »', () {
+      for (final t in [r'$3{,}5$', '3{,}5']) {
+        expect(texteAffiche(t), '3,5');
+        expect(memeReponse('3,5', t), isTrue);
+      }
+    });
+
+    test('commandes à barre simple, vrais sauts de ligne gardés', () {
+      for (final c in [
+        'ne',
+        'neq',
+        'theta',
+        'triangle',
+        'textit',
+        'notin',
+        'underline',
+        'uparrow',
+        'tfrac',
+        'boxed',
+        'forall',
+        'rho',
+      ]) {
+        final json = '{"a":"\$\\$c 2\$"}';
+        expect(
+          (jsonDecode(reparerEchappementsLatex(json)) as Map)['a'],
+          '\$\\$c 2\$',
+          reason: c,
+        );
+      }
+      final correct = jsonEncode({
+        'a':
+            'un\nne pas\nnon\nnotre\néléphant\tton\ttexte\nOn\r\nfin '
+            r'\frac \ne' '\u0001',
+      });
+      expect(reparerEchappementsLatex(correct), correct);
+      const unicode = r'{"a":"é"}';
+      expect(reparerEchappementsLatex(unicode), unicode);
+    });
+
+    test('dollars ordinaires', () {
+      for (final t in ['5\$, 3\$', 'Prix : 5\$. Puis 3\$']) {
+        expect(texteAffiche(t), t);
+        expect(contientFormule(t), isFalse);
+      }
+    });
+
     test('la consigne Gemini demande des formules et des réponses simples', () {
       expect(kPromptSystemeGeminiLecon, contains(r'$\\frac{4}{7}$'));
       expect(kPromptSystemeGeminiLecon, contains('"4/7"'));
@@ -345,6 +391,121 @@ void main() {
       await _toucher(tester, find.text(_valider));
       expect(succes, 1);
       expect(tester.takeException(), isNull);
+    });
+
+    const risques = [
+      r'$\widehat{ABC}$',
+      r'$\overline{AB}$',
+      r'$\boxed{12}$',
+      r'$\vec{u}$',
+      r'$\underline{mot}$',
+      r'$\cancel{3}$',
+      r'$\sqrt{9}$',
+      r'$\left(\frac{1}{2}\right)$',
+      r'$\xrightarrow{+2}$',
+      r'$\frac{\overline{AB}}{2}$',
+    ];
+
+    for (final type in ['ordre', 'classement']) {
+      testWidgets('$type : aucune formule ne casse les puces', (tester) async {
+        for (final f in [...risques, _a]) {
+          var succes = 0;
+          const autre = r'$\frac{1}{7}$';
+          final ordre = type == 'ordre';
+          await _montrer(
+            tester,
+            _exercice(
+              ExerciseModel(
+                question: 'Range $f',
+                consigne: 'Range $f',
+                typeExplicite: type,
+                options: ordre ? const [] : [f, autre],
+                reponsesMultiples: ordre ? [f, autre] : [f, 'autre'],
+                astuceErreur: '',
+              ),
+              () => succes++,
+            ),
+          );
+          expect(tester.takeException(), isNull, reason: f);
+          if (ordre) {
+            await _toucher(tester, _texte(f).last);
+            // La puce placée.
+            expect(tester.getSize(_texte(f).first).width, greaterThan(5));
+            await _toucher(tester, _texte(autre).last);
+          } else {
+            expect(tester.getSize(_texte(f).last).width, greaterThan(5));
+            await _toucher(tester, _texte(f).last);
+            await _toucher(tester, _texte(f).first);
+            await _toucher(tester, _texte(autre).last);
+            await _toucher(tester, _texte('autre'));
+          }
+          expect(tester.takeException(), isNull, reason: f);
+          await _toucher(tester, find.text(_valider));
+          expect(succes, 1, reason: f);
+          expect(tester.takeException(), isNull, reason: f);
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
+    }
+
+    testWidgets('taille intrinsèque : puces et boutons', (tester) async {
+      for (final f in [
+        ...risques,
+        _a,
+        r'$2\frac{1}{3} \times 3{,}5 \ne 4^2 \neq x_1 \notin \triangle$',
+        r'$\theta \le \pi \approx \text{été} \to \cdots 90^\circ \angle$',
+        r'$\binom{4}{2} \begin{matrix}1&2\\3&4\end{matrix}$',
+        r'$é \dot{a} \hat{b} \overbrace{ab} \fbox{a} \not= \dfrac{1}{2}$',
+      ]) {
+        await _montrer(
+          tester,
+          Center(
+            child: IntrinsicWidth(
+              child: IntrinsicHeight(
+                child: Column(
+                  children: [
+                    ActionChip(label: TexteMaths(f), onPressed: () {}),
+                    InputChip(label: TexteMaths(f), onPressed: () {}),
+                    ChoiceChip(label: TexteMaths(f), selected: true),
+                    OutlinedButton(onPressed: () {}, child: TexteMaths(f)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isNull, reason: f);
+        expect(
+          tester.getSize(find.byType(TexteMaths).first).width,
+          greaterThan(5),
+          reason: f,
+        );
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('hors des puces, tout reste dessiné', (tester) async {
+      await _montrer(
+        tester,
+        const TexteMaths(r'$\widehat{ABC}$ $\sqrt{9}$', dessinerTout: true),
+      );
+      expect(find.byType(Math), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+      await _montrer(tester, const TexteMaths(r'$\widehat{ABC}$'));
+      expect(find.byType(Math), findsNothing);
+      expect(find.textContaining('∠ABC', findRichText: true), findsOneWidget);
+    });
+
+    testWidgets('leçon collée à la main : réparée', (tester) async {
+      LeconImportee? res;
+      res = analyserJsonLecon(
+        reparerEchappementsLatex(
+          r'{"matiere":"M","titre":"T","astuces":[{"question":"$1 \ne 2$",'
+          r'"reponse":"Oui\nnon"}],"exercices":[],"quiz":[]}',
+        ),
+      );
+      expect(res.lecon.astuces.single.question, r'$1 \ne 2$');
+      expect(res.lecon.astuces.single.reponse, 'Oui\nnon');
     });
 
     testWidgets('cartes et quiz', (tester) async {

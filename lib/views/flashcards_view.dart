@@ -221,6 +221,7 @@ class _FlashcardsViewState extends State<FlashcardsView> {
                     children: [
                       TexteMaths(
                         !isBack ? card.question : card.reponse,
+                        dessinerTout: true,
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: !isBack ? 24 : 16,

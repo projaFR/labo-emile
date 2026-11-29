@@ -345,6 +345,7 @@ class _QuizViewState extends State<QuizView> {
                   padding: EdgeInsets.all(cardPad),
                   child: TexteMaths(
                     currentQuiz.question,
+                    dessinerTout: true,
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: questionFontSize,

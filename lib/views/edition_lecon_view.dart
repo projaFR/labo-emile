@@ -360,6 +360,7 @@ class _EditionLeconViewState extends State<EditionLeconView> {
                   padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
                   child: TexteMaths(
                     c.text,
+                    dessinerTout: true,
                     style: const TextStyle(fontSize: 16),
                   ),
                 )

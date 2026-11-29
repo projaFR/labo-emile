@@ -561,6 +561,7 @@ class _ExerciseViewState extends State<ExerciseView> {
         widgets.add(
           TexteMaths(
             parts[i],
+            dessinerTout: true,
             style: const TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.bold,
@@ -745,6 +746,7 @@ class _ExerciseViewState extends State<ExerciseView> {
     ),
     child: TexteMaths(
       text,
+      dessinerTout: true,
       textAlign: TextAlign.center,
       style: TextStyle(color: fg, fontWeight: FontWeight.bold),
     ),
@@ -951,6 +953,7 @@ class _ExerciseViewState extends State<ExerciseView> {
                               Expanded(
                                 child: TexteMaths(
                                   currentEx.consigne,
+                                  dessinerTout: true,
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     fontSize: consoleFontSize,
@@ -1625,6 +1628,7 @@ class _ExerciseViewState extends State<ExerciseView> {
       children: [
         TexteMaths(
           aide,
+          dessinerTout: true,
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 12,
@@ -1678,6 +1682,7 @@ class _ExerciseViewState extends State<ExerciseView> {
                           Expanded(
                             child: TexteMaths(
                               cat,
+                              dessinerTout: true,
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 14,

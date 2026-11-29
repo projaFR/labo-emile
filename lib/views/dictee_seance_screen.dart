@@ -446,7 +446,11 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
       style: TextStyle(fontWeight: FontWeight.bold, color: LaboPalette.ink),
     ),
     const SizedBox(height: 4),
-    TexteMaths(widget.dictee.regle, style: const TextStyle(fontSize: 15)),
+    TexteMaths(
+      widget.dictee.regle,
+      dessinerTout: true,
+      style: const TextStyle(fontSize: 15),
+    ),
   ]);
 
   List<Widget> _debut() {

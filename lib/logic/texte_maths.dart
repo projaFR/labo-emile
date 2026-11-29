@@ -22,6 +22,8 @@ String _sansCaracteresDeControle(String s) =>
 bool _estFormule(String s) =>
     RegExp(r'\\[A-Za-z(,;{%]').hasMatch(s) ||
     (s.trim() == s &&
+        // « 5$, 3$ » : une formule ne commence pas par une ponctuation.
+        !RegExp(r'^(?:[,;.:!)]|\?\s)').hasMatch(s) &&
         RegExp(r'[0-9A-Za-z?]').hasMatch(s) &&
         !RegExp(r'[A-Za-zÀ-ÿ]{4}').hasMatch(s));
 
@@ -113,7 +115,11 @@ String _terme(String t) {
 
 /// Commandes LaTeX remplacées par du texte simple (délimiteurs déjà retirés).
 String _simplifier(String brut) {
-  if (!brut.contains(r'\') && !brut.contains('^')) return brut;
+  if (!brut.contains(r'\') &&
+      !brut.contains('^') &&
+      !brut.contains('{,}')) {
+    return brut;
+  }
   var s = brut
       .replaceAll(RegExp(r'\\{1,2}[()\[\]]'), '')
       .replaceAll(RegExp(r'\\{1,2}(?:left|right)(?![A-Za-z])'), '')
@@ -146,6 +152,7 @@ String _simplifier(String brut) {
 String texteAffiche(String brut) {
   if (!brut.contains(r'\') &&
       !brut.contains(r'$') &&
+      !brut.contains('{,}') &&
       !brut.contains('\x0C') &&
       !brut.contains('\t')) {
     return brut;
@@ -155,6 +162,55 @@ String texteAffiche(String brut) {
       m.formule ? _simplifier(m.texte).trim() : _simplifier(m.texte),
   ].join();
   return s == brut ? brut : s.trim();
+}
+
+/// Marque posée sur chaque caractère.
+const _marques = {
+  'overline': '̅',
+  'bar': '̅',
+  'underline': '̲',
+  'hat': '̂',
+  'tilde': '̃',
+  'dot': '̇',
+  'cancel': '̶',
+  'bcancel': '̶',
+  'xcancel': '̶',
+  'sout': '̶',
+};
+
+final _decoration = RegExp(
+  '\\\\{1,2}(${_marques.keys.join('|')}|widehat|vec|overrightarrow|boxed|fbox)'
+  r'(?![A-Za-z])\s*(?:\{([^{}]*)\}|([A-Za-z0-9]))',
+);
+
+const _signes = {'pi': 'π', 'theta': 'θ', 'triangle': '△', 'angle': '∠'};
+
+/// Formule écrite en texte, quand elle n'est pas dessinée. Ne sert qu'à
+/// l'affichage : la comparaison des réponses ne l'utilise pas.
+String texteDeSecours(String formule) {
+  var s = formule.replaceAll(RegExp(r'\^\s*(?:\{\\circ\}|\\circ)'), '°');
+  String avant;
+  do {
+    avant = s;
+    s = _simplifier(s).replaceAllMapped(_decoration, (m) {
+      final x = m[2] ?? m[3]!;
+      final marque = _marques[m[1]];
+      if (marque != null) {
+        return [for (final r in x.runes) String.fromCharCode(r) + marque].join();
+      }
+      return switch (m[1]) {
+        'widehat' => x.length > 1 ? '∠$x' : '$x̂',
+        'boxed' || 'fbox' => '[$x]',
+        _ => '→$x',
+      };
+    });
+  } while (s != avant);
+  return s
+      .replaceAllMapped(
+        RegExp('\\\\{1,2}(${_signes.keys.join('|')})(?![A-Za-z])'),
+        (m) => _signes[m[1]]!,
+      )
+      .trim();
 }
 
 /// Texte ordinaire (hors formule) à montrer, espaces conservés.
@@ -184,12 +240,19 @@ String reponseNormalisee(String s) => texteAffiche(
 bool memeReponse(String a, String b) =>
     reponseNormalisee(a).toUpperCase() == reponseNormalisee(b).toUpperCase();
 
-/// JSON écrit par Gemini : une commande LaTeX à barre simple (« \frac ») serait
-/// décodée en caractère de contrôle, ou refusée. On double la barre.
+/// JSON écrit par Gemini ou collé à la main : une commande LaTeX à barre simple
+/// (« \frac », « \ne ») serait décodée en caractère de contrôle, ou refusée.
+/// On double la barre. « \n » et « \t » suivis d'un mot ordinaire, et les
+/// « \uXXXX », restent tels quels.
 String reparerEchappementsLatex(String json) => json.replaceAllMapped(
   RegExp(
-    r'\\\\|\\(?=(?:[dtc]?frac|times|text(?:bf)?|to|right(?:arrow)?|neq|beta)'
-    r'(?![A-Za-z])|[^"\\/bfnrtu])',
+    r'\\\\|\\(?='
+    // Retour arrière et saut de page n'existent pas dans un texte.
+    r'[bf][A-Za-z]'
+    r'|(?:ne|neq|notin|nabla|times|to|theta|triangle|tilde|tfrac'
+    r'|text(?:bf|it|rm)?|right(?:arrow)?|rangle|rho)(?![A-Za-zÀ-ÿ])'
+    r'|u(?![0-9a-fA-F]{4})'
+    r'|[^"\\/bfnrtu])',
   ),
   (m) => m[0] == r'\\' ? m[0]! : r'\\',
 );

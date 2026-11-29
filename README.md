@@ -7,7 +7,7 @@ Application éducative Flutter (vraie appli Android `fr.thibaut.laboemile`, et P
 ## 📱 Fonctionnalités
 
 ### Formules de maths (2.0.27)
-- Les textes des leçons peuvent contenir des formules LaTeX entre `$…$` (dessinées par `flutter_math_fork`, Dart pur) ; une formule mal écrite est montrée en texte simple (`4/7`). Les textes enregistrés ne sont jamais réécrits.
+- Les textes des leçons peuvent contenir des formules LaTeX entre `$…$` (dessinées par `flutter_math_fork`, Dart pur) ; une formule mal écrite est montrée en texte simple (`4/7`). Dans les puces et les boutons (2.0.28), les racines, accents, encadrés et parenthèses étirées sont aussi écrits en texte ; les fractions restent dessinées. Les textes enregistrés ne sont jamais réécrits.
 
 ### Voix (2.0.27)
 - Choix automatique de la meilleure voix, ou choix et vitesse dans l'Espace Parent (réglage propre à l'appareil).

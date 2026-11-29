@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../logic/lecon_json_logic.dart';
+import '../logic/texte_maths.dart';
 import '../logic/trophees_logic.dart';
 import '../models/lesson_model.dart';
 import '../services/choisir_photo.dart';
@@ -399,7 +400,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
     if (rawText.isEmpty) return;
 
     try {
-      final res = analyserJsonLecon(rawText);
+      final res = analyserJsonLecon(reparerEchappementsLatex(rawText));
       _finaliser(res);
     } on FormatException catch (e) {
       setState(() => _errorMessage = e.message);
