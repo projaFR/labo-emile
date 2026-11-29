@@ -1,0 +1,386 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_math_fork/flutter_math.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:myapp/logic/lecon_json_logic.dart';
+import 'package:myapp/logic/parcours_logic.dart';
+import 'package:myapp/logic/texte_maths.dart';
+import 'package:myapp/models/lesson_model.dart';
+import 'package:myapp/services/gemini_lecon_service.dart';
+import 'package:myapp/theme.dart';
+import 'package:myapp/views/exercise_view.dart';
+import 'package:myapp/views/flashcards_view.dart';
+import 'package:myapp/views/quiz_view.dart';
+import 'package:myapp/widgets/texte_maths_widget.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const _phrase =
+    r'Pour comparer $\frac{4}{7}$ et $\frac{2}{7}$, je regarde uniquement '
+    'les numérateurs.';
+const _a = r'$\frac{4}{7}$';
+const _b = r'$\frac{2}{7}$';
+
+/// Petit téléphone.
+void _petitEcran(WidgetTester tester) {
+  tester.view.physicalSize = const Size(320, 568);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+}
+
+Future<void> _montrer(WidgetTester tester, Widget vue) async {
+  SharedPreferences.setMockInitialValues({});
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildTheme(LaboColors.light),
+      home: Scaffold(body: vue),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Widget _exercice(ExerciseModel ex, void Function() succes) => ExerciseView(
+  lesson: LessonModel(
+    titre: 'Num 8',
+    astuces: const [],
+    exercices: [ex],
+    quiz: const [],
+  ),
+  onSuccess: succes,
+  onFailure: () {},
+  onPerfectScore: () {},
+);
+
+Future<void> _toucher(WidgetTester tester, Finder f) async {
+  await tester.ensureVisible(f);
+  await tester.pumpAndSettle();
+  await tester.tap(f);
+  await tester.pumpAndSettle();
+}
+
+/// Le widget qui affiche exactement [texte] (texte enregistré).
+Finder _texte(String texte) =>
+    find.byWidgetPredicate((w) => w is TexteMaths && w.texte == texte);
+
+const _valider = '🚀 VALIDER MA RÉPONSE';
+
+void main() {
+  group('texte', () {
+    test('la phrase de l\'iPad', () {
+      expect(
+        texteAffiche(_phrase),
+        'Pour comparer 4/7 et 2/7, je regarde uniquement les numérateurs.',
+      );
+      expect(
+        [
+          for (final m in decouperFormules(_phrase))
+            if (m.formule) m.texte,
+        ],
+        [r'\frac{4}{7}', r'\frac{2}{7}'],
+      );
+    });
+
+    test('variantes', () {
+      final cas = {
+        r'\(\frac{4}{7}\)': '4/7',
+        r'$\\frac{4}{7}$': '4/7',
+        r'\frac{4}{7}': '4/7',
+        r'$$\dfrac{4}{7}$$': '4/7',
+        '\$\x0Crac{4}{7}\$': '4/7',
+        '\$3 \times 4\$': '3 × 4',
+        r'$12 \div 3$': '12 ÷ 3',
+        r'$2 \le 3 \ge 1 \cdot 4$': '2 ≤ 3 ≥ 1 × 4',
+        r'$\frac{\text{4}}{7}$': '4/7',
+        r'$\frac{2+3}{7}$': '(2+3)/7',
+        r'$2\frac{1}{3}$': '2 1/3',
+        r'$\sqrt{9}$ et $3^2$': '√9 et 3²',
+      };
+      cas.forEach((brut, attendu) => expect(texteAffiche(brut), attendu));
+    });
+
+    test('un texte normal et un vrai dollar restent intacts', () {
+      for (final t in [
+        'Il a 5 \$ et elle a 3 \$.',
+        r'Prix : $5 pour toi et $3 pour moi',
+        '  Deux  espaces\net une ligne ',
+        r'C:\dossier',
+      ]) {
+        expect(texteAffiche(t), t);
+        expect(contientFormule(t), isFalse);
+      }
+      expect(
+        texteAffiche(r'J’ai 3 $. Calcule $\frac{1}{2}$.'),
+        r'J’ai 3 $. Calcule 1/2.',
+      );
+    });
+
+    test('réponses en fraction', () {
+      for (final saisi in ['4/7', ' 4 / 7 ', _a]) {
+        expect(memeReponse(saisi, _a), isTrue, reason: saisi);
+        expect(memeReponse(saisi, '4/7'), isTrue, reason: saisi);
+      }
+      expect(memeReponse('2/7', _a), isFalse);
+    });
+
+    test('trou dans une formule, récapitulatif', () {
+      expect(
+        sansTrouDansFormule(r'$\frac{[?]}{7}$ puis $\frac{1}{2}$'),
+        r'[?]/7 puis $\frac{1}{2}$',
+      );
+      expect(texteCourt(_phrase), startsWith('Pour comparer 4/7 et 2/7'));
+    });
+
+    test('Gemini : barres obliques simples ou doublées dans le JSON', () {
+      for (final barre in [r'\', r'\\']) {
+        final json =
+            '{"matiere":"Mathématiques","titre":"T","astuces":[{"question":'
+            '"\$${barre}frac{4}{7} ${barre}times 2 ${barre}div 3 '
+            '${barre}le 4 ${barre}cdot 5\$","reponse":"Ligne\\nsuite \\"x\\""}],'
+            '"exercices":[],"quiz":[]}';
+        final l = analyserJsonLecon(reparerEchappementsLatex(json)).lecon;
+        expect(
+          l.astuces.single.question,
+          r'$\frac{4}{7} \times 2 \div 3 \le 4 \cdot 5$',
+        );
+        expect(l.astuces.single.reponse, 'Ligne\nsuite "x"');
+      }
+      final correct = jsonEncode({'a': 'é\t\n/ \\ "'});
+      expect(reparerEchappementsLatex(correct), correct);
+    });
+
+    test('la consigne Gemini demande des formules et des réponses simples', () {
+      expect(kPromptSystemeGeminiLecon, contains(r'$\\frac{4}{7}$'));
+      expect(kPromptSystemeGeminiLecon, contains('"4/7"'));
+    });
+  });
+
+  group('affichage', () {
+    testWidgets('sans formule : un Text ordinaire', (tester) async {
+      await _montrer(tester, const TexteMaths('Il a 5 \$.'));
+      final t = tester.widget<Text>(find.byType(Text));
+      expect(t.data, 'Il a 5 \$.');
+      expect(find.byType(Math), findsNothing);
+    });
+
+    testWidgets('la phrase de l\'iPad est dessinée', (tester) async {
+      _petitEcran(tester);
+      await _montrer(tester, const TexteMaths(_phrase));
+      expect(find.byType(Math), findsNWidgets(2));
+      expect(find.textContaining(r'\frac', findRichText: true), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('formule fausse ou trop longue : rien ne casse', (
+      tester,
+    ) async {
+      _petitEcran(tester);
+      await _montrer(
+        tester,
+        TexteMaths(
+          'A \$\\frac{4}{\$ B \$\\inconnue{2}\$ '
+          'C \$${List.filled(30, '12345').join('+')}\$',
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining(r'\inconnue'), findsOneWidget);
+    });
+
+    testWidgets('vrai/faux', (tester) async {
+      _petitEcran(tester);
+      var succes = 0;
+      await _montrer(
+        tester,
+        _exercice(
+          const ExerciseModel(
+            question: _phrase,
+            consigne: 'Vrai ou faux ?',
+            typeExplicite: 'vraiFaux',
+            options: ['Vrai', 'Faux'],
+            reponseAttendue: 'Vrai',
+            astuceErreur: 'Compare $_a',
+            explication: '$_a > $_b',
+          ),
+          () => succes++,
+        ),
+      );
+      expect(find.byType(Math), findsNWidgets(2));
+      await _toucher(tester, find.text('Vrai'));
+      await _toucher(tester, find.text(_valider));
+      expect(succes, 1);
+      expect(find.byType(Math), findsNWidgets(4));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('réponse à taper : « 4 / 7 » pour une réponse en LaTeX', (
+      tester,
+    ) async {
+      for (final ex in const [
+        ExerciseModel(
+          question: '$_b + $_b = [?]',
+          consigne: 'Calcule',
+          reponseAttendue: _a,
+          astuceErreur: '',
+        ),
+        ExerciseModel(
+          question: '[?] et [?]',
+          consigne: 'Écris',
+          reponsesMultiples: [_a, _b],
+          astuceErreur: '',
+        ),
+      ]) {
+        var succes = 0;
+        await _montrer(tester, _exercice(ex, () => succes++));
+        final champs = find.byType(TextField);
+        expect(
+          tester.widget<TextField>(champs.first).keyboardType,
+          TextInputType.text,
+        );
+        await tester.enterText(champs.first, '4 / 7');
+        if (ex.reponsesMultiples.isNotEmpty) {
+          await tester.enterText(champs.at(1), '2/7');
+        }
+        await _toucher(tester, find.text(_valider));
+        expect(succes, 1);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('QCM : options dessinées, bonne réponse reconnue', (
+      tester,
+    ) async {
+      _petitEcran(tester);
+      var succes = 0;
+      await _montrer(
+        tester,
+        _exercice(
+          const ExerciseModel(
+            question: 'La plus grande ? [?]',
+            consigne: 'Choisis',
+            options: [_a, _b, r'$\frac{1}{7}$', r'$\frac{3}{7}$'],
+            reponseAttendue: '4/7',
+            astuceErreur: '',
+          ),
+          () => succes++,
+        ),
+      );
+      await _toucher(tester, _texte(_a));
+      await _toucher(tester, find.text(_valider));
+      expect(succes, 1);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('ordre', (tester) async {
+      _petitEcran(tester);
+      var succes = 0;
+      await _montrer(
+        tester,
+        _exercice(
+          const ExerciseModel(
+            question: 'Du plus petit au plus grand',
+            consigne: 'Range',
+            typeExplicite: 'ordre',
+            reponsesMultiples: [r'$\frac{1}{7}$', _b, _a],
+            astuceErreur: '',
+          ),
+          () => succes++,
+        ),
+      );
+      for (final t in [r'$\frac{1}{7}$', _b, _a]) {
+        await _toucher(tester, _texte(t).last);
+      }
+      await _toucher(tester, find.text(_valider));
+      expect(succes, 1);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('relier', (tester) async {
+      _petitEcran(tester);
+      var succes = 0;
+      await _montrer(
+        tester,
+        _exercice(
+          const ExerciseModel(
+            question: 'Relie',
+            consigne: 'Relie',
+            typeExplicite: 'association',
+            options: [_a, _b],
+            reponsesMultiples: ['quatre septièmes', 'deux septièmes'],
+            astuceErreur: '',
+          ),
+          () => succes++,
+        ),
+      );
+      await _toucher(tester, _texte(_a));
+      await _toucher(tester, find.text('quatre septièmes'));
+      await _toucher(tester, _texte(_b));
+      await _toucher(tester, find.text('deux septièmes'));
+      await _toucher(tester, find.text(_valider));
+      expect(succes, 1);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('classer', (tester) async {
+      _petitEcran(tester);
+      var succes = 0;
+      const grand = r'plus de $\frac{1}{2}$';
+      const petit = r'moins de $\frac{1}{2}$';
+      await _montrer(
+        tester,
+        _exercice(
+          const ExerciseModel(
+            question: 'Classe',
+            consigne: 'Range',
+            typeExplicite: 'classement',
+            options: [_a, _b],
+            reponsesMultiples: [grand, petit],
+            astuceErreur: '',
+          ),
+          () => succes++,
+        ),
+      );
+      await _toucher(tester, _texte(_a));
+      await _toucher(tester, _texte(grand));
+      await _toucher(tester, _texte(_b));
+      await _toucher(tester, _texte(petit));
+      await _toucher(tester, find.text(_valider));
+      expect(succes, 1);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('cartes et quiz', (tester) async {
+      _petitEcran(tester);
+      const lecon = LessonModel(
+        titre: 'Num 8',
+        astuces: [FlashcardModel(question: _phrase, reponse: _a)],
+        exercices: [],
+        quiz: [
+          QuizModel(question: _phrase, options: [_a, _b], indexCorrect: 0),
+        ],
+      );
+      await _montrer(
+        tester,
+        FlashcardsView(
+          lesson: lecon,
+          onDiamondEarned: () {},
+          onLessonCompleted: () {},
+        ),
+      );
+      expect(find.byType(Math), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+      await _montrer(
+        tester,
+        QuizView(
+          lesson: lecon,
+          surFin: () {},
+          onSuccess: (_) {},
+          onFailure: () {},
+          onPerfectQuiz: () {},
+        ),
+      );
+      expect(find.byType(Math), findsNWidgets(4));
+      await _toucher(tester, _texte(_a));
+      expect(find.text('✅ Bonne réponse !'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+}

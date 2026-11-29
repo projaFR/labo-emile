@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../widgets/texte_maths_widget.dart';
 import '../logic/accueil_logic.dart';
 import '../logic/memoire.dart';
 import '../logic/sauvegarde.dart';
@@ -300,7 +301,7 @@ class _ParentViewState extends State<ParentView> {
                         ListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
-                          title: Text(
+                          title: TexteMaths(
                             q.texteQuestion,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
@@ -340,7 +341,7 @@ class _ParentViewState extends State<ParentView> {
                         ListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
-                          title: Text(
+                          title: TexteMaths(
                             q.texteQuestion,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,

@@ -9,6 +9,7 @@ library;
 
 import 'dart:convert';
 
+import 'texte_maths.dart';
 import '../models/lesson_model.dart';
 import 'lecon_json_logic.dart';
 import 'memoire.dart';
@@ -298,12 +299,13 @@ LeconImportee validerModification(
       if (e.options.length < 2) {
         refuser('$ou : un QCM demande au moins 2 cases dans « Options ».');
       }
-      final options = {for (final o in e.options) o.trim().toLowerCase()};
+      String propre(String s) => reponseNormalisee(s).toLowerCase();
+      final options = {for (final o in e.options) propre(o)};
       final attendues = e.reponsesMultiples.isNotEmpty
           ? e.reponsesMultiples
           : [e.reponseAttendue];
       for (final r in attendues) {
-        if (!options.contains(r.trim().toLowerCase())) {
+        if (!options.contains(propre(r))) {
           refuser(
             '$ou : la réponse attendue « $r » n\'est pas dans les « Options ».',
           );

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import '../widgets/texte_maths_widget.dart';
 import '../logic/lecon_json_logic.dart';
 import '../services/gemini_key_store.dart';
 import '../services/gemini_lecon_service.dart';
@@ -257,7 +258,7 @@ class _ComparerModelesViewState extends State<ComparerModelesView> {
     );
     Widget ligne(String t) => Padding(
       padding: const EdgeInsets.only(bottom: 4),
-      child: Text(t, style: const TextStyle(fontSize: 13)),
+      child: TexteMaths(t, style: const TextStyle(fontSize: 13)),
     );
     return [
       Text(

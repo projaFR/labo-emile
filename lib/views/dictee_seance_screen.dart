@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:confetti/confetti.dart';
 import 'package:flutter/material.dart';
 
+import '../logic/texte_maths.dart';
+import '../widgets/texte_maths_widget.dart';
 import '../logic/correction_logic.dart';
 import '../logic/dictee_logic.dart';
 import '../models/lesson_model.dart';
@@ -121,7 +123,8 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
   /// Appelé directement depuis un appui (exigé par Safari sur iPad).
   void _dire({bool lent = false}) {
     if (_etatVoix != null && !_voixUtilisable) return;
-    widget.voix.dire(_item.aDire, widget.dictee.langue, lent: lent).then((e) {
+    final aDire = texteAffiche(_item.aDire);
+    widget.voix.dire(aDire, widget.dictee.langue, lent: lent).then((e) {
       if (mounted && e != EtatVoix.ok && e != _etatVoix) {
         setState(() => _etatVoix = e);
       }
@@ -443,7 +446,7 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
       style: TextStyle(fontWeight: FontWeight.bold, color: LaboPalette.ink),
     ),
     const SizedBox(height: 4),
-    Text(widget.dictee.regle, style: const TextStyle(fontSize: 15)),
+    TexteMaths(widget.dictee.regle, style: const TextStyle(fontSize: 15)),
   ]);
 
   List<Widget> _debut() {

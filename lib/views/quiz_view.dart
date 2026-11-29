@@ -1,6 +1,8 @@
 import 'dart:math';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../widgets/texte_maths_widget.dart';
+import '../logic/texte_maths.dart';
 import '../theme.dart';
 import '../logic/parcours_logic.dart';
 import '../logic/seance_logic.dart';
@@ -341,7 +343,7 @@ class _QuizViewState extends State<QuizView> {
                 elevation: 2,
                 child: Padding(
                   padding: EdgeInsets.all(cardPad),
-                  child: Text(
+                  child: TexteMaths(
                     currentQuiz.question,
                     textAlign: TextAlign.center,
                     style: TextStyle(
@@ -373,12 +375,15 @@ class _QuizViewState extends State<QuizView> {
                 return Padding(
                   padding: EdgeInsets.only(bottom: btnSpacing),
                   child: SizedBox(
-                    height: btnH,
+                    height: contientFormule(option) ? null : btnH,
                     child: ElevatedButton(
                       onPressed: _isSubmitted
                           ? null
                           : () => _validateSelection(index, currentQuiz),
                       style: ElevatedButton.styleFrom(
+                        minimumSize: contientFormule(option)
+                            ? Size.fromHeight(btnH)
+                            : null,
                         backgroundColor: btnColor,
                         side: BorderSide(
                           color: _isSubmitted && isCorrectOption
@@ -390,7 +395,7 @@ class _QuizViewState extends State<QuizView> {
                           borderRadius: LaboShape.card,
                         ),
                       ),
-                      child: Text(
+                      child: TexteMaths(
                         option,
                         style: TextStyle(
                           fontSize: 14,

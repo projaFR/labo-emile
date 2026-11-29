@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/texte_maths_widget.dart';
+import '../logic/texte_maths.dart';
 import '../logic/edition_logic.dart';
 import '../logic/lecon_json_logic.dart';
 import '../logic/memoire.dart';
@@ -242,8 +244,8 @@ class _EditionLeconViewState extends State<EditionLeconView> {
             changementImportant(avant[o], apres[i])) {
           importantes.add((
             cle,
-            '${nomQuestion(t, i)}\nAvant : ${avant[o]}\n'
-                'Après : ${apres[i]}',
+            '${nomQuestion(t, i)}\nAvant : ${texteAffiche(avant[o])}\n'
+                'Après : ${texteAffiche(apres[i])}',
           ));
         }
       }
@@ -336,16 +338,34 @@ class _EditionLeconViewState extends State<EditionLeconView> {
   // ── Écran ────────────────────────────────────────────────────────────────
   Widget _champ(TextEditingController c, String libelle, {Key? key}) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
-    child: TextField(
-      key: key,
-      controller: c,
-      minLines: 1,
-      maxLines: null,
-      decoration: InputDecoration(
-        labelText: libelle,
-        border: const OutlineInputBorder(),
-        isDense: true,
-      ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          key: key,
+          controller: c,
+          minLines: 1,
+          maxLines: null,
+          decoration: InputDecoration(
+            labelText: libelle,
+            border: const OutlineInputBorder(),
+            isDense: true,
+          ),
+        ),
+        // Aperçu d'une formule tel qu'Émile la verra.
+        ListenableBuilder(
+          listenable: c,
+          builder: (_, _) => contientFormule(c.text)
+              ? Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+                  child: TexteMaths(
+                    c.text,
+                    style: const TextStyle(fontSize: 16),
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
+      ],
     ),
   );
 
@@ -482,7 +502,7 @@ class _EditionLeconViewState extends State<EditionLeconView> {
         ),
         subtitle: ListenableBuilder(
           listenable: b.textes['question']!,
-          builder: (_, _) => Text(
+          builder: (_, _) => TexteMaths(
             b.textes['question']!.text,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,

@@ -1,3 +1,5 @@
+import '../logic/texte_maths.dart';
+
 // ✅ FIX : Ajout d'un enum ExerciseType pour distinguer clairement les 3 modes
 //          d'exercice au lieu de deviner via les champs remplis.
 enum ExerciseType {
@@ -154,7 +156,7 @@ class ExerciseModel {
   bool get estSaisieMot {
     if (typeExplicite == 'saisieMot') return true;
     if (type != ExerciseType.singleInput) return false;
-    final t = reponseAttendue.trim().replaceAll(',', '.');
+    final t = texteAffiche(reponseAttendue).trim().replaceAll(',', '.');
     return t.isNotEmpty && num.tryParse(t) == null;
   }
 

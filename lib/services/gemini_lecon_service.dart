@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../logic/texte_maths.dart';
 import '../logic/lecon_json_logic.dart';
 
 /// Modèle général recommandé par Google (photos et documents), essayé d'abord.
@@ -536,6 +537,8 @@ Tu es un professeur des écoles bienveillant et rigoureux (cycle 2, niveau CE2, 
 Règles strictes :
 1. Réponds UNIQUEMENT avec un objet JSON valide, sans texte ni commentaire autour.
    Rédige toutes les questions, consignes et réponses dans un français naturel, fluide et simple d'enseignant de CE2 (pas de tournures lourdes ni de traduction littérale).
+   FORMULES DE MATHS : écris-les en LaTeX entre deux "\$", simples et de niveau CE2 (fraction "\$\\\\frac{4}{7}\$", "\$3 \\\\times 4\$", "\$12 \\\\div 3\$"). Dans le JSON, la barre oblique inverse est TOUJOURS doublée. Le reste est en texte normal, sans aucune commande LaTeX hors des "\$".
+   Les réponses que l'enfant TAPE ("reponseAttendue" et "reponsesMultiples" des exercices à écrire, "reponsesAcceptees") restent en texte normal, sans "\$" : "4/7", "12".
 2. Champs attendus :
    - "matiere" : une parmi ["Mathématiques", "Français", "Sciences", "Histoire", "Géographie", "Anglais"].
    - "titre" : titre CLASSIQUE et scolaire de la leçon (ex : "Le pluriel des noms en -ou", "Multiplier par 10, 100, 1000"). Si la feuille porte un code de leçon (ex : G6, Num 7, Calc 3, O4), mets-le au début du titre (ex : "Num 7 - Les fractions").
@@ -675,7 +678,7 @@ Future<LeconImportee> genererLeconDepuisPhotos({
 
     controle?._verifier();
     try {
-      return analyserJsonLecon(texte);
+      return analyserJsonLecon(reparerEchappementsLatex(texte));
     } on FormatException catch (e) {
       if (modeleUnique != null) {
         throw ErreurGeminiLecon(
@@ -720,7 +723,7 @@ Future<LeconImportee> genererLeconDepuisPhotos({
       );
       controle?._verifier();
       try {
-        return analyserJsonLecon(texteCorrige);
+        return analyserJsonLecon(reparerEchappementsLatex(texteCorrige));
       } on FormatException catch (e2) {
         throw ErreurGeminiLecon(
           'Gemini a répondu un format invalide : ${e2.message}',

@@ -1,3 +1,4 @@
+import 'texte_maths.dart';
 import '../models/lesson_model.dart';
 
 /// Logique pure du parcours guidé et du récap de fin de leçon
@@ -133,7 +134,7 @@ int etoilesRecap(List<bool> avant, Map<int, ResultatEtape> resultats) {
 
 /// Texte court d'une question : trous « [?] » remplacés, longueur limitée.
 String texteCourt(String question, {int max = 60}) {
-  final t = question
+  final t = texteAffiche(question)
       .replaceAll('[?]', '…')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();

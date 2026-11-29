@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/texte_maths_widget.dart';
 import '../logic/accueil_logic.dart';
 import '../logic/dictee_logic.dart';
 import '../logic/memoire.dart';
@@ -123,7 +124,7 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(14),
-                    child: Text(
+                    child: TexteMaths(
                       '📏 ${d.regle}',
                       style: const TextStyle(fontSize: 15),
                     ),

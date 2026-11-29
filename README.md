@@ -6,6 +6,12 @@ Application éducative Flutter (vraie appli Android `fr.thibaut.laboemile`, et P
 
 ## 📱 Fonctionnalités
 
+### Formules de maths (2.0.27)
+- Les textes des leçons peuvent contenir des formules LaTeX entre `$…$` (dessinées par `flutter_math_fork`, Dart pur) ; une formule mal écrite est montrée en texte simple (`4/7`). Les textes enregistrés ne sont jamais réécrits.
+
+### Voix (2.0.27)
+- Choix automatique de la meilleure voix, ou choix et vitesse dans l'Espace Parent (réglage propre à l'appareil).
+
 ### Dictée de la semaine (2.0.20)
 - **Import** : photo de la feuille (cocher « feuille de dictée »), puis **liste vérifiable** par le parent (mots, catégories, phrases, 6 formes des verbes, règle, code) avant enregistrement. « Modifier la leçon » pour la corriger.
 - **Calendrier** (2.0.26) calculé depuis la **date de la dictée bilan** (par défaut le lundi qui suit l'ajout, modifiable dans la vérification et la modification) : premier soir, découvrir ; veille, dictée bilan blanche ; entre les deux, dictée de mots, dont deux soirs de verbes (un seul s'il reste 2 ou 3 soirs). Après le bilan, la mémoire espacée reprend la main. Tout reste accessible, un soir manqué ne bloque rien.

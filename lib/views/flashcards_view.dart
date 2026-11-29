@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../widgets/texte_maths_widget.dart';
 import '../theme.dart';
 import '../models/lesson_model.dart';
 import '../logic/memoire.dart';
@@ -218,7 +219,7 @@ class _FlashcardsViewState extends State<FlashcardsView> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
+                      TexteMaths(
                         !isBack ? card.question : card.reponse,
                         textAlign: TextAlign.center,
                         style: TextStyle(

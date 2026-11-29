@@ -496,6 +496,50 @@ void main() {
       });
     });
 
+    testWidgets('LaTeX : enregistrer sans rien changer ne touche à rien', (
+      tester,
+    ) async {
+      const phrase = r'Pour comparer $\frac{4}{7}$ et $\frac{2}{7}$ ?';
+      const lecon = LessonModel(
+        titre: _titre,
+        astuces: [FlashcardModel(question: phrase, reponse: r'$\frac12$')],
+        exercices: [
+          ExerciseModel(
+            question: phrase,
+            consigne: 'Calcule',
+            reponseAttendue: r'$\frac{4}{7}$',
+            astuceErreur: r'\(\frac{1}{7}\)',
+          ),
+        ],
+        quiz: [],
+      );
+      await _preparer(tester, lecon);
+      final prefs = await SharedPreferences.getInstance();
+      List<Object?> etat() => [
+        jsonDecode(prefs.getString('custom_lessons')!)['Français']
+            .where((l) => l['titre'] == _titre)
+            .map((l) => LessonModel.fromJson(l).toJson())
+            .toList()
+            .toString(),
+        prefs.getString('memoire_v1'),
+        prefs.getString(kCleCorrections),
+        prefs.getStringList('questions_masquees_v1'),
+      ];
+      final avant = etat();
+      await _ouvrir(tester, _titre);
+      await _toucher(tester, find.byKey(const Key('section_astuce')));
+      await _toucher(tester, find.text('Astuce n°1'));
+      // Le champ garde le texte enregistré.
+      final champ = tester.widget<TextField>(
+        find.byKey(const Key('astuce_0_question')),
+      );
+      expect(champ.controller!.text, phrase);
+      await _toucher(tester, find.byKey(const Key('enregistrer_lecon')));
+      expect(find.text('Repartir à zéro'), findsNothing);
+      await _fin(tester);
+      expect(etat(), avant);
+    });
+
     testWidgets('annuler ne change rien et demande confirmation', (
       tester,
     ) async {

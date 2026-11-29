@@ -1,6 +1,8 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../widgets/texte_maths_widget.dart';
+import '../logic/texte_maths.dart';
 import '../theme.dart';
 import '../logic/parcours_logic.dart';
 import '../logic/seance_logic.dart';
@@ -283,8 +285,8 @@ class _ExerciseViewState extends State<ExerciseView> {
     if (currentEx.reponsesMultiples.isNotEmpty) {
       allGood = true;
       for (int i = 0; i < _controllers.length; i++) {
-        if (_controllers[i].text.trim() !=
-            currentEx.reponsesMultiples[i].trim()) {
+        if (reponseNormalisee(_controllers[i].text) !=
+            reponseNormalisee(currentEx.reponsesMultiples[i])) {
           allGood = false;
           break;
         }
@@ -295,15 +297,15 @@ class _ExerciseViewState extends State<ExerciseView> {
     } else {
       allGood =
           _controllers.isNotEmpty &&
-          _controllers[0].text.trim() == currentEx.reponseAttendue.trim();
+          reponseNormalisee(_controllers[0].text) ==
+              reponseNormalisee(currentEx.reponseAttendue);
     }
 
     _appliquerResultat(allGood);
   }
 
   String _normaliserTexte(String s) {
-    var t = s
-        .trim()
+    var t = reponseNormalisee(s)
         .replaceAll('’', "'")
         .replaceAll('‘', "'")
         .replaceAll(RegExp(r'^[\s.,!?]+|[\s.,!?]+$'), '')
@@ -371,16 +373,14 @@ class _ExerciseViewState extends State<ExerciseView> {
 
     bool allGood;
     if (_selectedOptions.length == 1) {
-      allGood =
-          _selectedOptions[0].trim().toUpperCase() ==
-          currentEx.reponseAttendue.trim().toUpperCase();
+      allGood = memeReponse(_selectedOptions[0], currentEx.reponseAttendue);
     } else {
       allGood = true;
       for (int i = 0; i < _selectedOptions.length; i++) {
         final expected = i < currentEx.reponsesMultiples.length
-            ? currentEx.reponsesMultiples[i].trim().toUpperCase()
+            ? currentEx.reponsesMultiples[i]
             : '';
-        if (_selectedOptions[i].trim().toUpperCase() != expected) {
+        if (!memeReponse(_selectedOptions[i], expected)) {
           allGood = false;
           break;
         }
@@ -398,9 +398,8 @@ class _ExerciseViewState extends State<ExerciseView> {
     }
     var allGood = true;
     for (int i = 0; i < currentEx.reponsesMultiples.length; i++) {
-      final choisi = _shuffledOptions[_ordreChoisisIndices[i]].trim();
-      final attendu = currentEx.reponsesMultiples[i].trim();
-      if (choisi.toLowerCase() != attendu.toLowerCase()) {
+      final choisi = _shuffledOptions[_ordreChoisisIndices[i]];
+      if (!memeReponse(choisi, currentEx.reponsesMultiples[i])) {
         allGood = false;
         break;
       }
@@ -418,9 +417,8 @@ class _ExerciseViewState extends State<ExerciseView> {
         allGood = false;
         break;
       }
-      final choisi = _shuffledOptions[idxDroite].trim().toLowerCase();
-      final attendu = currentEx.reponsesMultiples[i].trim().toLowerCase();
-      if (choisi != attendu) {
+      final choisi = _shuffledOptions[idxDroite];
+      if (!memeReponse(choisi, currentEx.reponsesMultiples[i])) {
         allGood = false;
         break;
       }
@@ -433,9 +431,8 @@ class _ExerciseViewState extends State<ExerciseView> {
     if (_classementChoix.length != currentEx.options.length) return;
     var allGood = true;
     for (int i = 0; i < currentEx.options.length; i++) {
-      final choisi = (_classementChoix[i] ?? '').trim().toLowerCase();
-      final attendu = currentEx.reponsesMultiples[i].trim().toLowerCase();
-      if (choisi != attendu) {
+      final choisi = _classementChoix[i] ?? '';
+      if (!memeReponse(choisi, currentEx.reponsesMultiples[i])) {
         allGood = false;
         break;
       }
@@ -552,7 +549,9 @@ class _ExerciseViewState extends State<ExerciseView> {
 
   // ── Question avec cases intégrées ─────────────────────────────────────────
   Widget _buildQuestionWithSlots(ExerciseModel currentEx) {
-    final List<String> parts = currentEx.question.split(_hole);
+    final List<String> parts = sansTrouDansFormule(
+      currentEx.question,
+    ).split(_hole);
     final bool isQcm = currentEx.type == ExerciseType.textQcm;
     final int nbTrous = parts.length - 1;
     final List<Widget> widgets = [];
@@ -560,7 +559,7 @@ class _ExerciseViewState extends State<ExerciseView> {
     for (int i = 0; i < parts.length; i++) {
       if (parts[i].isNotEmpty) {
         widgets.add(
-          Text(
+          TexteMaths(
             parts[i],
             style: const TextStyle(
               fontSize: 20,
@@ -592,14 +591,12 @@ class _ExerciseViewState extends State<ExerciseView> {
           if (_isSubmitted) {
             bool slotCorrect;
             if (_selectedOptions.length == 1) {
-              slotCorrect =
-                  chosen.trim().toUpperCase() ==
-                  currentEx.reponseAttendue.trim().toUpperCase();
+              slotCorrect = memeReponse(chosen, currentEx.reponseAttendue);
             } else {
               final expected = i < currentEx.reponsesMultiples.length
-                  ? currentEx.reponsesMultiples[i].trim().toUpperCase()
+                  ? currentEx.reponsesMultiples[i]
                   : '';
-              slotCorrect = chosen.trim().toUpperCase() == expected;
+              slotCorrect = memeReponse(chosen, expected);
             }
             chipColor = slotCorrect
                 ? Colors.green.shade100
@@ -654,7 +651,7 @@ class _ExerciseViewState extends State<ExerciseView> {
                           ]
                         : null,
                   ),
-                  child: Text(
+                  child: TexteMaths(
                     filled ? chosen : '?',
                     style: TextStyle(
                       fontSize: 18,
@@ -669,6 +666,11 @@ class _ExerciseViewState extends State<ExerciseView> {
           );
         } else {
           final estMot = currentEx.estSaisieMot;
+          // Le clavier des nombres n'a pas toujours la barre de fraction.
+          final fraction = [
+            currentEx.reponseAttendue,
+            ...currentEx.reponsesMultiples,
+          ].any((r) => reponseNormalisee(r).contains('/'));
           widgets.add(
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6.0),
@@ -680,7 +682,9 @@ class _ExerciseViewState extends State<ExerciseView> {
                   focusNode: _focusNodes[i],
                   enabled: !_isSubmitted,
                   keyboardType:
-                      estMot ? TextInputType.text : TextInputType.number,
+                      estMot || fraction
+                          ? TextInputType.text
+                          : TextInputType.number,
                   autocorrect: false,
                   enableSuggestions: false,
                   textInputAction: i < _controllers.length - 1
@@ -739,7 +743,7 @@ class _ExerciseViewState extends State<ExerciseView> {
       color: bg,
       borderRadius: BorderRadius.circular(10),
     ),
-    child: Text(
+    child: TexteMaths(
       text,
       textAlign: TextAlign.center,
       style: TextStyle(color: fg, fontWeight: FontWeight.bold),
@@ -945,7 +949,7 @@ class _ExerciseViewState extends State<ExerciseView> {
                             children: [
                               const SizedBox(width: 28),
                               Expanded(
-                                child: Text(
+                                child: TexteMaths(
                                   currentEx.consigne,
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
@@ -1032,7 +1036,7 @@ class _ExerciseViewState extends State<ExerciseView> {
                                                 ),
                                               ),
                                             ),
-                                            label: Text(
+                                            label: TexteMaths(
                                               _shuffledOptions[
                                                   _ordreChoisisIndices[pos]],
                                               style: const TextStyle(
@@ -1069,7 +1073,7 @@ class _ExerciseViewState extends State<ExerciseView> {
                                     elevation: _ordreChoisisIndices.contains(idx)
                                         ? 0
                                         : 2,
-                                    label: Text(
+                                    label: TexteMaths(
                                       _shuffledOptions[idx],
                                       style: TextStyle(
                                         fontWeight: FontWeight.w600,
@@ -1127,18 +1131,15 @@ class _ExerciseViewState extends State<ExerciseView> {
                                               .toLowerCase() ==
                                           'vrai',
                                       estSelectionnee: _selectedOptions.any(
-                                        (s) =>
-                                            s.trim().toUpperCase() ==
-                                            _shuffledOptions[i]
-                                                .trim()
-                                                .toUpperCase(),
+                                        (s) => memeReponse(
+                                          s,
+                                          _shuffledOptions[i],
+                                        ),
                                       ),
-                                      estBonne: _shuffledOptions[i]
-                                              .trim()
-                                              .toUpperCase() ==
-                                          currentEx.reponseAttendue
-                                              .trim()
-                                              .toUpperCase(),
+                                      estBonne: memeReponse(
+                                        _shuffledOptions[i],
+                                        currentEx.reponseAttendue,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -1148,9 +1149,7 @@ class _ExerciseViewState extends State<ExerciseView> {
                           else if (isQcm)
                             ..._shuffledOptions.map((option) {
                               final bool isSelected = _selectedOptions.any(
-                                (s) =>
-                                    s.trim().toUpperCase() ==
-                                    option.trim().toUpperCase(),
+                                (s) => memeReponse(s, option),
                               );
 
                               Color? btnColor;
@@ -1159,18 +1158,14 @@ class _ExerciseViewState extends State<ExerciseView> {
                                 final bool isCorrectOption =
                                     currentEx.reponsesMultiples.isNotEmpty
                                     ? currentEx.reponsesMultiples.any(
-                                        (r) =>
-                                            r.trim().toUpperCase() ==
-                                            option.trim().toUpperCase(),
+                                        (r) => memeReponse(r, option),
                                       )
-                                    : option.trim().toUpperCase() ==
-                                          currentEx.reponseAttendue
-                                              .trim()
-                                              .toUpperCase();
+                                    : memeReponse(
+                                        option,
+                                        currentEx.reponseAttendue,
+                                      );
                                 final bool wasChosen = _selectedOptions.any(
-                                  (s) =>
-                                      s.trim().toUpperCase() ==
-                                      option.trim().toUpperCase(),
+                                  (s) => memeReponse(s, option),
                                 );
                                 if (isCorrectOption) {
                                   btnColor = Colors.green.shade100;
@@ -1188,12 +1183,15 @@ class _ExerciseViewState extends State<ExerciseView> {
                                 padding: EdgeInsets.only(bottom: btnSpacing),
                                 child: SizedBox(
                                   width: double.infinity,
-                                  height: btnH,
+                                  height: contientFormule(option) ? null : btnH,
                                   child: OutlinedButton(
                                     onPressed: _isSubmitted
                                         ? null
                                         : () => _fillSlot(option),
                                     style: OutlinedButton.styleFrom(
+                                      minimumSize: contientFormule(option)
+                                          ? Size(64, btnH)
+                                          : null,
                                       backgroundColor: btnColor ?? Colors.white,
                                       side: BorderSide(
                                         color: isSelected && !_isSubmitted
@@ -1202,7 +1200,7 @@ class _ExerciseViewState extends State<ExerciseView> {
                                         width: isSelected && !_isSubmitted ? 2 : 1,
                                       ),
                                     ),
-                                    child: Text(
+                                    child: TexteMaths(
                                       option,
                                       style: TextStyle(
                                         fontSize: btnFontSize,
@@ -1347,7 +1345,7 @@ class _ExerciseViewState extends State<ExerciseView> {
               color: baseCouleur,
             ),
             const SizedBox(height: 6),
-            Text(
+            TexteMaths(
               option,
               style: TextStyle(
                 fontSize: 16,
@@ -1597,7 +1595,7 @@ class _ExerciseViewState extends State<ExerciseView> {
             const SizedBox(width: 6),
           ],
           Flexible(
-            child: Text(
+            child: TexteMaths(
               texte,
               textAlign: TextAlign.center,
               style: const TextStyle(
@@ -1625,7 +1623,7 @@ class _ExerciseViewState extends State<ExerciseView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
+        TexteMaths(
           aide,
           textAlign: TextAlign.center,
           style: TextStyle(
@@ -1678,7 +1676,7 @@ class _ExerciseViewState extends State<ExerciseView> {
                               size: 16, color: couleur),
                           const SizedBox(width: 6),
                           Expanded(
-                            child: Text(
+                            child: TexteMaths(
                               cat,
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
@@ -1715,7 +1713,7 @@ class _ExerciseViewState extends State<ExerciseView> {
                           children: [
                             for (final i in places)
                               InputChip(
-                                label: Text(
+                                label: TexteMaths(
                                   ex.options[i],
                                   style: const TextStyle(
                                     fontWeight: FontWeight.w600,
@@ -1748,7 +1746,7 @@ class _ExerciseViewState extends State<ExerciseView> {
               for (final i in nonPlaces)
                 ChoiceChip(
                   elevation: 2,
-                  label: Text(
+                  label: TexteMaths(
                     ex.options[i],
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
