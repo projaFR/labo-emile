@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'theme.dart';
+import 'logic/choix_voix.dart';
 import 'services/memoire_service.dart';
 import 'services/ordre_seance_service.dart';
 import 'services/settings_service.dart';
@@ -13,6 +14,9 @@ Future<void> main() async {
   } catch (_) {}
   try {
     await MemoireService().charger();
+  } catch (_) {}
+  try {
+    await ReglagesVoix.charger();
   } catch (_) {}
   try {
     await OrdreSeance.charger();

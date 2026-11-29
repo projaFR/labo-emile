@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../widgets/texte_maths_widget.dart';
+import '../widgets/dialogue_voix.dart';
 import '../logic/accueil_logic.dart';
 import '../logic/memoire.dart';
 import '../logic/sauvegarde.dart';
@@ -806,6 +807,19 @@ class _ParentViewState extends State<ParentView> {
                 setState(() {});
               },
             ),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                key: const Key('reglage_voix'),
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => const DialogueVoix(),
+                ),
+                icon: const Icon(Icons.record_voice_over),
+                label: const Text('Voix (lecture des dictées)'),
+              ),
+            ),
+            const SizedBox(height: 8),
             const Text("⏳ Temps par question du Défi Chrono"),
             const SizedBox(height: 6),
             Wrap(

@@ -5,6 +5,8 @@
 ///  - Windows : voix du système (System.Speech) pilotée par PowerShell.
 library;
 
+import '../logic/choix_voix.dart';
+
 enum EtatVoix {
   /// La voix de la langue demandée est disponible.
   ok,
@@ -32,6 +34,11 @@ abstract class Voix {
   Future<EtatVoix> dire(String texte, String langue, {bool lent = false});
 
   Future<void> arreter();
+}
+
+/// Voix qui sait lister celles de l'appareil (navigateur, Windows).
+abstract class VoixAvecListe implements Voix {
+  Future<List<InfoVoix>> lister();
 }
 
 /// Message clair quand la voix pose problème, ou null si tout va bien.

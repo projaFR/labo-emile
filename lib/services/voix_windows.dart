@@ -2,11 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../logic/choix_voix.dart';
 import 'voix_base.dart';
 
 /// Script PowerShell CONSTANT : aucun texte de leçon n'y est jamais inséré.
 /// Ses données arrivent par des variables d'environnement (`LABO_LANGUE`,
-/// `LABO_VITESSE`, `LABO_TEXTE` en base64). Le texte décodé est lu comme du
+/// `LABO_VITESSE`, `LABO_VOIX`, `LABO_TEXTE` en base64). Le texte décodé est lu comme du
 /// texte simple : il ne peut rien exécuter. Sans texte, le script annonce les
 /// langues disponibles. Il ne contient aucun guillemet double (passage sûr en
 /// argument).
@@ -17,12 +18,21 @@ const String kScriptVoixWindows = r'''
 try {
   Add-Type -AssemblyName System.Speech -ErrorAction Stop
   $s = New-Object System.Speech.Synthesis.SpeechSynthesizer -ErrorAction Stop
+  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
   $voix = @{}
   foreach ($v in $s.GetInstalledVoices()) {
     if (-not $v.Enabled) { continue }
     $l = $v.VoiceInfo.Culture.TwoLetterISOLanguageName
     $preferee = @('fr-FR', 'en-GB') -contains $v.VoiceInfo.Culture.Name
     if ($preferee -or -not $voix.ContainsKey($l)) { $voix[$l] = $v.VoiceInfo.Name }
+    if (-not $env:LABO_TEXTE) {
+      [Console]::Out.WriteLine('VOIX ' + $v.VoiceInfo.Culture.Name + '|' + $v.VoiceInfo.Name)
+    }
+  }
+  foreach ($v in $s.GetInstalledVoices()) {
+    if ($v.Enabled -and $v.VoiceInfo.Name -eq $env:LABO_VOIX -and $v.VoiceInfo.Culture.TwoLetterISOLanguageName -eq $env:LABO_LANGUE) {
+      $voix[$env:LABO_LANGUE] = $v.VoiceInfo.Name
+    }
   }
   if (-not $env:LABO_TEXTE) {
     [Console]::Out.WriteLine('PRET ' + ($voix.Keys -join ','))
@@ -48,9 +58,17 @@ Map<String, String> environnementLecture(
   bool lent = false,
 }) => {
   'LABO_LANGUE': langue == 'en' ? 'en' : 'fr',
-  'LABO_VITESSE': lent ? '-5' : '-2',
+  'LABO_VITESSE': '${(lent ? -5 : -2) + ReglagesVoix.vitesse}',
+  // Voix du parent ; vide ou disparue : choix automatique du script.
+  'LABO_VOIX': ReglagesVoix.choisie(langue) ?? '',
   'LABO_TEXTE': base64Encode(utf8.encode(texte)),
 };
+
+/// Voix annoncée par une ligne « VOIX fr-FR|Nom », ou null.
+InfoVoix? voixAnnoncee(String ligne) {
+  final m = RegExp(r'^VOIX ([^|]+)\|(.+)$').firstMatch(ligne.trim());
+  return m == null ? null : InfoVoix(m[2]!, m[2]!, m[1]!);
+}
 
 /// Langues annoncées par la ligne « PRET fr,en », ou null.
 Set<String>? languesPretes(String ligne) {
@@ -80,7 +98,12 @@ Future<Process> lancerScriptVoix(Map<String, String> environnement) async {
   final p = await Process.start(
     cheminPowerShell(),
     kArgumentsPowerShell,
-    environment: {'LABO_TEXTE': '', 'LABO_MUET': '', ...environnement},
+    environment: {
+      'LABO_TEXTE': '',
+      'LABO_MUET': '',
+      'LABO_VOIX': '',
+      ...environnement,
+    },
   );
   p.stdin.done.catchError((_) {});
   unawaited(p.stdin.close().catchError((_) {}));
@@ -90,12 +113,19 @@ Future<Process> lancerScriptVoix(Map<String, String> environnement) async {
 
 /// Voix de Windows, sans DLL ajoutée : un PowerShell du système par lecture,
 /// arrêté pour couper le son.
-class VoixWindows implements Voix {
+class VoixWindows implements VoixAvecListe {
   Set<String>? _langues;
+  List<InfoVoix> _installees = const [];
   Process? _lecture;
 
   /// Numéro de la dernière demande : une lecture dépassée est abandonnée.
   int _demande = 0;
+
+  @override
+  Future<List<InfoVoix>> lister() async {
+    await verifier('fr');
+    return _installees;
+  }
 
   @override
   Future<EtatVoix> verifier(String langue) async {
@@ -117,6 +147,7 @@ class VoixWindows implements Voix {
         for (final l in sortie) {
           langues ??= languesPretes(l);
         }
+        _installees = [for (final l in sortie) ?voixAnnoncee(l)];
       } catch (_) {}
       if (langues == null) return EtatVoix.indisponible;
       _langues = langues;

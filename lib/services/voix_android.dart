@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 
+import '../logic/choix_voix.dart';
 import 'voix_base.dart';
 
 /// Voix du système Android (TextToSpeech), via un canal de `MainActivity`.
@@ -27,7 +28,12 @@ class VoixAndroid implements Voix {
 
   @override
   Future<EtatVoix> dire(String texte, String langue, {bool lent = false}) =>
-      _appeler('dire', {'texte': texte, 'langue': langue, 'lent': lent});
+      _appeler('dire', {
+        'texte': texte,
+        'langue': langue,
+        'lent': lent,
+        'facteur': ReglagesVoix.facteur,
+      });
 
   @override
   Future<void> arreter() async {

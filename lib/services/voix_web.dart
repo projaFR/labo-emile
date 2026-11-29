@@ -1,5 +1,6 @@
 import 'dart:js_interop';
 
+import '../logic/choix_voix.dart';
 import 'voix_base.dart';
 
 /// Synthèse vocale du navigateur (Web Speech API), sans dépendance.
@@ -21,37 +22,70 @@ extension type _Enonce._(JSObject _) implements JSObject {
 }
 
 extension type _VoixNavigateur(JSObject _) implements JSObject {
+  external String get name;
+  external String get voiceURI;
   external String get lang;
   external bool get localService;
 }
 
 Voix creerVoix() => VoixNavigateur();
 
-class VoixNavigateur implements Voix {
+class VoixNavigateur implements VoixAvecListe {
+  VoixNavigateur() {
+    // Le premier appel déclenche le chargement de la liste.
+    try {
+      _synthese?.getVoices();
+    } catch (_) {}
+  }
+
   /// Gardé en vie : certains navigateurs coupent un énoncé libéré trop tôt.
   // ignore: unused_field
   _Enonce? _enCours;
 
   List<_VoixNavigateur> _voix(_Synthese s) => s.getVoices().toDart;
 
+  InfoVoix _info(_VoixNavigateur v) =>
+      InfoVoix(v.voiceURI, v.name, v.lang, locale: v.localService);
+
+  /// La liste est relue à chaque fois : elle arrive parfois en retard
+  /// (événement « voiceschanged »).
   (EtatVoix, _VoixNavigateur?) _choisir(_Synthese s, String langue) {
     final toutes = _voix(s);
     if (toutes.isEmpty) return (EtatVoix.incertaine, null);
-    final prefere = langue == 'en' ? 'en-gb' : 'fr-fr';
-    _VoixNavigateur? choisie;
-    var note = -1;
-    for (final v in toutes) {
-      final l = v.lang.toLowerCase().replaceAll('_', '-');
-      if (l.split('-').first != langue) continue;
-      final n = (l == prefere ? 2 : 0) + (v.localService ? 1 : 0);
-      if (n > note) {
-        note = n;
-        choisie = v;
-      }
-    }
+    final infos = [for (final v in toutes) _info(v)];
+    final choisie = choisirVoix(
+      infos,
+      langue,
+      choisie: ReglagesVoix.choisie(langue),
+    );
     return choisie == null
         ? (EtatVoix.pasDeVoix, null)
-        : (EtatVoix.ok, choisie);
+        : (EtatVoix.ok, toutes[infos.indexOf(choisie)]);
+  }
+
+  /// Attend que le navigateur ait rempli sa liste.
+  Future<void> _attendre(_Synthese s, int dixiemes) async {
+    for (var i = 0; i < dixiemes && _voix(s).isEmpty; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
+
+  @override
+  Future<List<InfoVoix>> lister() async {
+    try {
+      final s = _synthese;
+      if (s == null) return const [];
+      await _attendre(s, 30);
+      // La liste peut se compléter après les premières voix.
+      var nombre = -1;
+      for (var i = 0; i < 5 && nombre != _voix(s).length; i++) {
+        nombre = _voix(s).length;
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      return [for (final v in _voix(s)) _info(v)];
+    } catch (_) {
+      return const [];
+    }
   }
 
   @override
@@ -59,10 +93,7 @@ class VoixNavigateur implements Voix {
     try {
       final s = _synthese;
       if (s == null) return EtatVoix.indisponible;
-      // La liste des voix arrive parfois un peu après le chargement.
-      for (var i = 0; i < 10 && _voix(s).isEmpty; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-      }
+      await _attendre(s, 10);
       return _choisir(s, langue).$1;
     } catch (_) {
       return EtatVoix.indisponible;
@@ -83,7 +114,7 @@ class VoixNavigateur implements Voix {
       if (!etat.peutLire) return etat;
       final e = _Enonce(texte)
         ..lang = langue == 'en' ? 'en-GB' : 'fr-FR'
-        ..rate = lent ? 0.6 : 0.85;
+        ..rate = (lent ? 0.6 : 0.85) * ReglagesVoix.facteur;
       if (voix != null) e.voice = voix;
       s.cancel();
       _enCours = e;

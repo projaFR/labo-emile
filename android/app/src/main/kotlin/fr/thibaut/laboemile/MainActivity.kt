@@ -99,8 +99,10 @@ class MainActivity : FlutterActivity() {
                 "dire" -> {
                     val texte = call.argument<String>("texte") ?: ""
                     val lent = call.argument<Boolean>("lent") ?: false
+                    val facteur = call.argument<Double>("facteur") ?: 1.0
                     avecVoix(langue, result) { voix ->
-                        voix.setSpeechRate(if (lent) 0.6f else 0.85f)
+                        val base = if (lent) 0.6f else 0.85f
+                        voix.setSpeechRate(base * facteur.toFloat())
                         val code = voix.speak(
                             texte,
                             TextToSpeech.QUEUE_FLUSH,
