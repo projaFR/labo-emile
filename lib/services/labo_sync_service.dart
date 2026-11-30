@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -11,6 +10,7 @@ import '../logic/edition_logic.dart';
 import '../logic/renommage_logic.dart';
 import '../logic/sync_logic.dart';
 import '../models/lesson_model.dart';
+import 'google_connexion.dart';
 import 'labo_firebase_auth.dart';
 import 'labo_firestore_client.dart';
 import 'labo_sync_plateforme.dart';
@@ -31,9 +31,6 @@ class LaboSyncService extends ChangeNotifier {
   static const String kCleMetaSync = 'labo_sync_meta';
   static const String kCleOAuthFirebase = 'labo_firebase_oauth';
 
-  static const MethodChannel _canalPlateforme =
-      MethodChannel('fr.thibaut.laboemile/photo');
-
   final http.Client _httpClient = http.Client();
   late final LaboFirebaseAuth _auth = LaboFirebaseAuth(
     lireStockage: () async {
@@ -51,7 +48,13 @@ class LaboSyncService extends ChangeNotifier {
     client: _httpClient,
   );
 
+  @visibleForTesting
+  ReglagesGoogle reglagesGoogle = ReglagesGoogle.injectes;
+  @visibleForTesting
+  SourceJetonGoogle google = SourceJetonGoogleAndroid();
+
   EtatSyncLabo _etat = EtatSyncLabo.nonConfigure;
+  bool _connexionEnCours = false;
   String? _erreur;
   String? _derniereSyncLe;
   int _revisionLocale = 0;
@@ -120,51 +123,29 @@ class LaboSyncService extends ChangeNotifier {
   String? get derniereSyncLe => _derniereSyncLe;
   int get revisionLocale => _revisionLocale;
   bool get estConfigure => _auth.estConnecte;
+  bool get connexionEnCours => _connexionEnCours;
   String? get emailCompte => _auth.config?.email;
-  String get projectIdActuel => _auth.config?.projectId ?? 'reviser-bdd1a';
-  String get webApiKeyActuelle => _auth.config?.webApiKey ?? '';
 
-  String get libelleEtat => switch (_etat) {
-    EtatSyncLabo.nonConfigure =>
-      'Non configurée (tout reste sur cet appareil).',
-    EtatSyncLabo.synchronisation => 'Synchronisation en cours…',
-    EtatSyncLabo.aJour => _auth.config != null
-        ? 'Synchronisé (${_auth.config!.email})'
-        : 'Synchronisé',
-    EtatSyncLabo.horsLigne =>
-      'Hors ligne : les progrès partiront au retour du réseau.',
-    EtatSyncLabo.erreur => _erreur ?? 'Erreur de synchronisation.',
-  };
+  bool get _surWindows =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+  bool get _surAndroid =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   Future<void> initialiser() async {
     if (_initialise) return;
     _initialise = true;
     MemoireService().onModification = () => signalerChangementLocal();
     var cfg = await _auth.charger();
-
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      _canalPlateforme.setMethodCallHandler((call) async {
-        if (call.method == 'sessionUsbDisponible') {
-          final raw = call.arguments as String?;
-          if (raw != null && raw.trim().isNotEmpty) {
-            await _appliquerSessionUsbB64(raw, lancerSynchro: true);
-            try {
-              await _canalPlateforme.invokeMethod<String>(
-                'consommerSessionUsb',
-              );
-            } catch (_) {}
-          }
-        }
-      });
-      try {
-        final b64 = await _canalPlateforme.invokeMethod<String>(
-          'consommerSessionUsb',
-        );
-        if (b64 != null && b64.trim().isNotEmpty) {
-          await _appliquerSessionUsbB64(b64, lancerSynchro: false);
-          cfg = _auth.config;
-        }
-      } catch (_) {}
+    // Les identifiants du PC n'ont rien à faire sur un téléphone ou un iPad
+    // (d'anciennes versions les y envoyaient).
+    if (kIsWeb || _surAndroid) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(kCleOAuthFirebase);
+      if (cfg != null &&
+          (cfg.desktopClientId != null || cfg.desktopClientSecret != null)) {
+        cfg = cfg.sansSecretsBureau();
+        await _auth.importerSession(cfg);
+      }
     }
 
     final meta = await _lireMeta();
@@ -173,49 +154,28 @@ class LaboSyncService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _appliquerSessionUsbB64(
-    String b64, {
-    required bool lancerSynchro,
-  }) async {
-    try {
-      final jsonStr = utf8.decode(
-        base64Url.decode(base64Url.normalize(b64.trim())),
-      );
-      final session = ConfigFirebaseLabo.tryParse(jsonStr);
-      if (session == null) return;
-      await _auth.importerSession(session);
-      if (session.desktopClientId != null &&
-          session.desktopClientSecret != null) {
-        final oauth = ConfigOAuthGoogleLabo(
-          projectId: session.projectId,
-          webApiKey: session.webApiKey,
-          desktopClientId: session.desktopClientId!,
-          desktopClientSecret: session.desktopClientSecret!,
-        );
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(kCleOAuthFirebase, jsonEncode(oauth.toJson()));
-      }
-      _etat = EtatSyncLabo.aJour;
-      _erreur = null;
-      notifyListeners();
-      if (lancerSynchro) {
-        unawaited(synchroniserMaintenant());
-      }
-    } catch (_) {}
+  /// Identifiants OAuth du PC portés par une session, s'ils sont complets.
+  ConfigOAuthGoogleLabo? _oauthDe(ConfigFirebaseLabo? cfg) {
+    final id = cfg?.desktopClientId;
+    final secret = cfg?.desktopClientSecret;
+    if (cfg == null || id == null || secret == null) return null;
+    return ConfigOAuthGoogleLabo(
+      projectId: cfg.projectId,
+      webApiKey: cfg.webApiKey,
+      desktopClientId: id,
+      desktopClientSecret: secret,
+    );
   }
 
+  Future<void> _memoriserOAuth(ConfigOAuthGoogleLabo oauth) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(kCleOAuthFirebase, jsonEncode(oauth.toJson()));
+  }
+
+  /// PC seulement : session, puis réglage mémorisé, puis fichier de Réviser.
   Future<ConfigOAuthGoogleLabo?> detecterConfigOAuth() async {
-    final cfg = _auth.config;
-    if (cfg != null &&
-        cfg.desktopClientId != null &&
-        cfg.desktopClientSecret != null) {
-      return ConfigOAuthGoogleLabo(
-        projectId: cfg.projectId,
-        webApiKey: cfg.webApiKey,
-        desktopClientId: cfg.desktopClientId!,
-        desktopClientSecret: cfg.desktopClientSecret!,
-      );
-    }
+    final session = _oauthDe(_auth.config);
+    if (session != null) return session;
     final prefs = await SharedPreferences.getInstance();
     final saved = ConfigOAuthGoogleLabo.tryParse(
       prefs.getString(kCleOAuthFirebase),
@@ -224,37 +184,56 @@ class LaboSyncService extends ChangeNotifier {
     return chargerConfigOAuthDepuisReviser();
   }
 
-  Future<void> connecterAvecGoogle({String? jsonConfigManuel}) async {
+  /// Vrai si le bouton Google peut marcher sur cet appareil.
+  Future<bool> googleDisponible() async {
     await initialiser();
-    final ConfigOAuthGoogleLabo? oauth;
-    if (jsonConfigManuel != null && jsonConfigManuel.trim().isNotEmpty) {
-      oauth = ConfigOAuthGoogleLabo.tryParse(jsonConfigManuel);
-      if (oauth == null) {
-        throw const ErreurSyncLabo(
-          'Contenu JSON firebase_config.json invalide ou incomplet.',
-        );
-      }
-    } else {
-      oauth = await detecterConfigOAuth();
-      if (oauth == null) {
-        throw const ErreurSyncLabo(
-          'Colle le contenu de firebase_config.json (ou connecte d’abord le PC puis utilise le transfert USB).',
-        );
-      }
-    }
+    return boutonGoogleVisible(
+      web: kIsWeb,
+      plateforme: defaultTargetPlatform,
+      reglagesAndroid: reglagesGoogle.complets,
+      configWindows: _surWindows && await detecterConfigOAuth() != null,
+    );
+  }
 
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(kCleOAuthFirebase, jsonEncode(oauth.toJson()));
-
+  /// Déroulement commun d'une connexion. [action] rend faux si l'utilisateur
+  /// a renoncé. Les échecs sont rapportés par [erreur].
+  Future<void> _connecter(Future<bool> Function() action) async {
+    await initialiser();
+    if (_connexionEnCours) return;
+    _connexionEnCours = true;
     _debounce?.cancel();
     _erreur = null;
     _etat = EtatSyncLabo.synchronisation;
     notifyListeners();
 
+    var connecte = false;
     try {
+      connecte = await action();
+    } on ErreurSyncLabo catch (e) {
+      if (!e.annulee) _erreur = e.message;
+    } catch (_) {
+      _erreur = 'Connexion impossible.';
+    }
+    _connexionEnCours = false;
+    if (!connecte) {
+      _etat = estConfigure ? EtatSyncLabo.aJour : EtatSyncLabo.nonConfigure;
+      notifyListeners();
+      return;
+    }
+    notifyListeners();
+    await synchroniserMaintenant();
+  }
+
+  Future<void> connecterAvecGoogle() => _connecter(() async {
+    if (_surWindows) {
+      final oauth = await detecterConfigOAuth();
+      if (oauth == null) {
+        throw const ErreurSyncLabo('Connexion Google indisponible.');
+      }
+      await _memoriserOAuth(oauth);
       final idToken = await obtenirIdTokenGoogleLoopback(
         oauthConfig: oauth,
-        ouvrirNavigateur: _ouvrirUrlNavigateur,
+        ouvrirNavigateur: ouvrirNavigateurOAuth,
         client: _httpClient,
       );
       await _auth.connecterAvecGoogleIdToken(
@@ -264,146 +243,74 @@ class LaboSyncService extends ChangeNotifier {
         desktopClientId: oauth.desktopClientId,
         desktopClientSecret: oauth.desktopClientSecret,
       );
-    } on ErreurSyncLabo catch (e) {
-      _erreur = e.message;
-      _etat = e.horsLigne ? EtatSyncLabo.horsLigne : EtatSyncLabo.erreur;
-      notifyListeners();
-      rethrow;
-    } catch (_) {
-      const msg = 'La connexion Google a échoué.';
-      _erreur = msg;
-      _etat = EtatSyncLabo.erreur;
-      notifyListeners();
-      throw const ErreurSyncLabo(msg);
+      return true;
     }
 
-    final ok = await synchroniserMaintenant();
-    if (!ok) {
-      throw ErreurSyncLabo(
-        _erreur ?? 'Connexion réussie, mais Firestore a refusé la synchro.',
-        horsLigne: _etat == EtatSyncLabo.horsLigne,
-      );
+    final reglages = reglagesGoogle;
+    if (!_surAndroid || !reglages.complets) {
+      throw const ErreurSyncLabo('Connexion Google indisponible.');
     }
-  }
-
-  Future<bool> _ouvrirUrlNavigateur(Uri url) => ouvrirNavigateurOAuth(url, (
-    u,
-  ) async {
+    final idToken = await google.idToken(reglages.clientWeb);
+    if (idToken == null) return false;
     try {
-      final ok = await _canalPlateforme.invokeMethod<bool>('ouvrirUrl', {
-        'url': u.toString(),
-      });
-      return ok ?? false;
+      await _auth.connecterAvecGoogleIdToken(
+        projectId: reglages.projet,
+        webApiKey: reglages.cleApi,
+        googleIdToken: idToken,
+      );
     } catch (_) {
-      return false;
+      await _deconnecterGoogle();
+      rethrow;
     }
+    return true;
   });
 
-  /// Code texte à copier depuis le PC pour connecter un iPad / navigateur (Option A).
-  String? exporterCodeConnexionIpad() {
+  /// Code à copier pour connecter un autre appareil au même compte.
+  String? exporterCodeConnexion() {
     final cfg = _auth.config;
-    if (cfg == null) return null;
-    final b64 = base64UrlEncode(
-      utf8.encode(jsonEncode(cfg.toJson())),
-    ).replaceAll('=', '');
-    return 'LABO1:$b64';
+    return cfg == null ? null : encoderCodeConnexion(cfg);
   }
 
-  /// Connecte cet appareil (ex. iPad Safari) à partir du code copié depuis le PC.
-  Future<void> connecterAvecCodeIpad(String saisie) async {
-    await initialiser();
-    var propre = saisie.replaceAll(RegExp(r'\s+'), '');
-    if (propre.startsWith('LABO1:')) {
-      propre = propre.substring('LABO1:'.length);
-    }
-    ConfigFirebaseLabo? session;
+  Future<void> connecterAvecCode(String saisie) => _connecter(() async {
+    final session = lireCodeConnexion(saisie);
+    if (session == null) throw const ErreurSyncLabo('Code invalide.');
+
+    // Un code sans identifiants du PC laisse le réglage mémorisé en place.
+    final oauth = _surWindows ? _oauthDe(session) : null;
+    if (oauth != null) await _memoriserOAuth(oauth);
+    await _auth.importerSession(
+      _surWindows ? session : session.sansSecretsBureau(),
+    );
     try {
-      final jsonStr = utf8.decode(base64Url.decode(base64Url.normalize(propre)));
-      session = ConfigFirebaseLabo.tryParse(jsonStr);
-    } catch (_) {
-      session = null;
-    }
-    if (session == null) {
-      throw const ErreurSyncLabo(
-        'Code de connexion invalide. Copie-le à nouveau depuis le PC.',
-      );
-    }
-
-    _debounce?.cancel();
-    _erreur = null;
-    await _auth.importerSession(session);
-    if (session.desktopClientId != null &&
-        session.desktopClientSecret != null) {
-      final oauth = ConfigOAuthGoogleLabo(
-        projectId: session.projectId,
-        webApiKey: session.webApiKey,
-        desktopClientId: session.desktopClientId!,
-        desktopClientSecret: session.desktopClientSecret!,
-      );
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(kCleOAuthFirebase, jsonEncode(oauth.toJson()));
-    }
-    _etat = EtatSyncLabo.synchronisation;
-    notifyListeners();
-
-    final ok = await synchroniserMaintenant();
-    if (!ok) {
-      throw ErreurSyncLabo(
-        _erreur ?? 'Code accepté, mais Firestore a refusé la synchro.',
-        horsLigne: _etat == EtatSyncLabo.horsLigne,
-      );
-    }
-  }
-
-  /// Sur Windows, pousse directement la session connectée vers le téléphone USB.
-  Future<({bool ok, String message})> envoyerSessionAuTelephoneUsb() async {
-    final cfg = _auth.config;
-    if (cfg == null) {
-      return (ok: false, message: 'Connecte d’abord le compte sur le PC.');
-    }
-    final b64 = base64UrlEncode(
-      utf8.encode(jsonEncode(cfg.toJson())),
-    ).replaceAll('=', '');
-    return envoyerSessionUsbAdb(b64);
-  }
-
-  Future<void> connecterCompte({
-    required String projectId,
-    required String webApiKey,
-    required String email,
-    required String motDePasse,
-  }) async {
-    await initialiser();
-    _debounce?.cancel();
-    _erreur = null;
-    _etat = EtatSyncLabo.synchronisation;
-    notifyListeners();
-    try {
-      await _auth.connecter(
-        projectId: projectId,
-        webApiKey: webApiKey,
-        email: email,
-        motDePasse: motDePasse,
-      );
+      await _auth.obtenirJetonValide();
     } on ErreurSyncLabo catch (e) {
-      _erreur = e.message;
-      _etat = e.horsLigne ? EtatSyncLabo.horsLigne : EtatSyncLabo.erreur;
-      notifyListeners();
-      rethrow;
+      // Hors ligne : le code sera vérifié au retour du réseau.
+      if (!e.horsLigne) {
+        await _auth.deconnecter();
+        rethrow;
+      }
     }
+    return true;
+  });
 
-    final ok = await synchroniserMaintenant();
-    if (!ok) {
-      throw ErreurSyncLabo(
-        _erreur ?? 'Connexion réussie, mais Firestore a refusé la synchro.',
-        horsLigne: _etat == EtatSyncLabo.horsLigne,
-      );
+  /// Oublie la session. Les leçons et la progression locales restent.
+  Future<void> _fermerSession() async {
+    final oauth = _surWindows ? _oauthDe(_auth.config) : null;
+    if (oauth != null) await _memoriserOAuth(oauth);
+    await _auth.deconnecter();
+    await _deconnecterGoogle();
+  }
+
+  /// Pour pouvoir choisir un autre compte la fois suivante.
+  Future<void> _deconnecterGoogle() async {
+    if (_surAndroid && reglagesGoogle.complets) {
+      await google.deconnecter(reglagesGoogle.clientWeb);
     }
   }
 
   Future<void> deconnecterCompte() async {
     _debounce?.cancel();
-    await _auth.deconnecter();
+    await _fermerSession();
     _erreur = null;
     _etat = EtatSyncLabo.nonConfigure;
     notifyListeners();
@@ -500,10 +407,18 @@ class LaboSyncService extends ChangeNotifier {
       _erreur = null;
       succes = true;
     } on ErreurSyncLabo catch (e) {
-      _erreur = e.message;
-      _etat = e.horsLigne ? EtatSyncLabo.horsLigne : EtatSyncLabo.erreur;
+      if (e.accesRefuse && _auth.config?.uid == cfg.uid) {
+        await _fermerSession();
+        _erreur = e.message;
+        _etat = EtatSyncLabo.nonConfigure;
+      } else if (_auth.config == null) {
+        _etat = EtatSyncLabo.nonConfigure;
+      } else {
+        _erreur = e.message;
+        _etat = e.horsLigne ? EtatSyncLabo.horsLigne : EtatSyncLabo.erreur;
+      }
     } catch (_) {
-      _erreur = 'Erreur inattendue pendant la synchronisation.';
+      _erreur = 'La synchronisation a échoué.';
       _etat = EtatSyncLabo.erreur;
     } finally {
       _enCours = false;

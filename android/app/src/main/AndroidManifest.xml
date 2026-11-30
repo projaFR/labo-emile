@@ -58,6 +58,11 @@
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />
         </intent>
+        <!-- Appli de courrier (envoi du code de connexion). -->
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="mailto" />
+        </intent>
         <!-- Voix du système pour la dictée (visibilité Android 11+). -->
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />

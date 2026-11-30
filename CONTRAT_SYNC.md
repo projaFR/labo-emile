@@ -97,23 +97,28 @@ Copie-colle ce bloc complet dans **Console Firebase → Firestore Database → R
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Règles existantes de Réviser (inchangées) :
+    // Le seul compte autorisé (adresse Google vérifiée).
+    function estThibaut() {
+      return request.auth != null
+        && request.auth.token.email == 'thibautlb@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    // Règles existantes de Réviser (même effet) :
     match /users/{uid}/{document=**} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
     match /packs/{coursId} {
-      allow read: if request.auth != null
-        && request.auth.token.email == 'thibautlb@gmail.com'
-        && request.auth.token.email_verified == true;
+      allow read: if estThibaut();
       allow write: if false;
     }
 
     // Règles du Labo d'Émile (collections séparées) :
     match /labo_lecons/{leconId} {
-      allow read, write: if request.auth != null;
+      allow read, write: if estThibaut();
     }
     match /labo_progression/{docId} {
-      allow read, write: if request.auth != null;
+      allow read, write: if estThibaut();
     }
   }
 }
@@ -121,11 +126,15 @@ service cloud.firestore {
 
 ---
 
-## 3. Mise en route (2 étapes simples avec Google)
+## 3. Mise en route
 
-1. **Publier les règles Firestore** : dans **Console Firebase → Firestore → Règles**, colle les règles ci-dessus et clique sur **Publier** *(rien à toucher dans Authentication ni dans Paramètres si tu utilises la connexion Google comme Réviser)*.
-2. **Connecter le PC puis le téléphone** :
-   - Sur le **PC**, ouvre **Le Labo d'Émile → Leçons → ⚙️ Espace Parent → ☁️ Configurer le compte Firebase** → clique sur **🔵 Se connecter avec Google (comme Réviser)** *(les identifiants de `Reviser/assets/firebase_config.json` sont détectés tout seuls à l'exécution)*.
-   - Branche le téléphone en USB et clique dans le même écran PC sur **📱 Transférer ce compte au téléphone (USB)** *(ou connecte-toi directement avec Google sur le téléphone)*.
+Pas-à-pas détaillé : [`doc/CONNEXION.md`](doc/CONNEXION.md).
 
-*(En secours, une connexion manuelle par e-mail/mot de passe + clé API Web reste disponible dans « Autre méthode ».)*
+1. **Publier les règles** de la section 2 (Console Firebase → Firestore Database → Règles → Publier).
+2. **Créer les 3 variables GitHub** `LABO_FIREBASE_PROJET`, `LABO_FIREBASE_CLE_API`, `LABO_GOOGLE_CLIENT_WEB`.
+3. **Déclarer dans Firebase l'appli Android** `fr.thibaut.laboemile` avec l'empreinte SHA-1 affichée par le workflow « Publier l'APK Android ».
+4. Dans chaque appli : Espace Parent → Synchronisation → connexion avec Google ou avec le code copié depuis un appareil connecté.
+
+Le code de connexion (préfixe `LABO1:`) est le JSON, en base64 URL, de `projectId`, `webApiKey`, `email`, `refreshToken` et `uid`. Les codes des versions précédentes, qui portaient en plus `desktopClientId` et `desktopClientSecret`, restent acceptés.
+
+Un compte refusé par les règles est déconnecté (« Ce compte n'a pas accès. ») ; les leçons et la progression restent sur l'appareil.

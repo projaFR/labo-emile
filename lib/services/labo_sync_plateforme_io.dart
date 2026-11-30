@@ -82,14 +82,13 @@ Future<String> obtenirIdTokenGoogleLoopback({
     final ouvert = await ouvrirNavigateur(authUri);
     if (!ouvert) {
       throw const ErreurSyncLabo(
-        "Impossible d'ouvrir le navigateur pour la connexion Google.",
+        "Impossible d'ouvrir le navigateur.",
       );
     }
 
     final code = await _attendreCodeLoopback(server, state).timeout(
       timeoutNavigateur,
-      onTimeout: () =>
-          throw const ErreurSyncLabo('Connexion Google annulée : délai dépassé.'),
+      onTimeout: () => throw const ErreurSyncLabo('Délai dépassé.'),
     );
 
     final http.Response response;
@@ -109,26 +108,24 @@ Future<String> obtenirIdTokenGoogleLoopback({
           .timeout(const Duration(seconds: 25));
     } on TimeoutException {
       throw const ErreurSyncLabo(
-        "Google n'a pas répondu à temps.",
+        'Pas de réponse.',
         horsLigne: true,
       );
     } catch (_) {
       throw const ErreurSyncLabo(
-        'Pas de réseau : la connexion Google a échoué.',
+        'Pas de réseau.',
         horsLigne: true,
       );
     }
 
     if (response.statusCode != 200) {
-      throw ErreurSyncLabo(
-        'Google a refusé la connexion (code ${response.statusCode}).',
-      );
+      throw ErreurSyncLabo('Connexion refusée (${response.statusCode}).');
     }
     final decoded = jsonDecode(utf8.decode(response.bodyBytes));
     final idToken =
         decoded is Map<String, Object?> ? decoded['id_token'] : null;
     if (idToken is! String || idToken.isEmpty) {
-      throw const ErreurSyncLabo("Google n'a pas renvoyé de jeton.");
+      throw const ErreurSyncLabo('Réponse illisible.');
     }
     return idToken;
   } finally {
@@ -162,94 +159,33 @@ Future<String> _attendreCodeLoopback(HttpServer server, String state) async {
     await request.response.close();
 
     if (!valid) {
+      final annulee = params['error'] == 'access_denied';
       throw ErreurSyncLabo(
-        params['error'] == 'access_denied'
-            ? 'Connexion Google annulée.'
-            : 'Google a refusé la connexion.',
+        annulee ? 'Connexion annulée.' : 'Connexion refusée.',
+        annulee: annulee,
       );
     }
     return code;
   }
-  throw const ErreurSyncLabo('Connexion Google interrompue.');
+  throw const ErreurSyncLabo('Connexion interrompue.');
 }
 
-Future<bool> ouvrirNavigateurOAuth(
-  Uri url,
-  Future<bool> Function(Uri url) ouvrirAndroid,
-) async {
-  if (Platform.isWindows) {
-    try {
-      final res = await Process.run(
-        'powershell',
-        [
-          '-NoProfile',
-          '-NonInteractive',
-          '-Command',
-          r'Start-Process $env:LABO_AUTH_URL',
-        ],
-        environment: {'LABO_AUTH_URL': url.toString()},
-      );
-      return res.exitCode == 0;
-    } catch (_) {
-      return false;
-    }
-  }
-  if (Platform.isAndroid) {
-    return ouvrirAndroid(url);
-  }
-  return false;
-}
-
-Future<({bool ok, String message})> envoyerSessionUsbAdb(String b64) async {
-  var adbExe = 'adb';
-  final localAppData = Platform.environment['LOCALAPPDATA'] ?? '';
-  if (localAppData.isNotEmpty) {
-    final candidat = '$localAppData\\Android\\Sdk\\platform-tools\\adb.exe';
-    if (File(candidat).existsSync()) {
-      adbExe = candidat;
-    }
-  }
-
+/// Ouvre la page de connexion Google dans le navigateur du PC.
+Future<bool> ouvrirNavigateurOAuth(Uri url) async {
+  if (!Platform.isWindows) return false;
   try {
-    await Process.run(adbExe, ['start-server']);
-    await Future<void>.delayed(const Duration(seconds: 4));
-    final res = await Process.run(adbExe, [
-      'shell',
-      'am',
-      'start',
-      '-n',
-      'fr.thibaut.laboemile/.MainActivity',
-      '--es',
-      'firebase_session_b64',
-      b64,
-    ]);
-    final sortie = '${res.stdout}\n${res.stderr}';
-    if (res.exitCode == 0 && !sortie.contains('Error:')) {
-      return (
-        ok: true,
-        message:
-            'Compte Google envoyé au téléphone ! Le Labo d’Émile sur le téléphone est maintenant connecté.',
-      );
-    }
-    final bas = sortie.toLowerCase();
-    if (bas.contains('unauthorized') || bas.contains('authorizing')) {
-      return (
-        ok: false,
-        message:
-            'Téléphone non autorisé : déverrouille-le et accepte le débogage USB.',
-      );
-    }
-    if (bas.contains('no devices')) {
-      return (ok: false, message: 'Aucun téléphone détecté en USB.');
-    }
-    return (
-      ok: false,
-      message: 'Transfert USB impossible (vérifie le câble et le débogage USB).',
+    final res = await Process.run(
+      'powershell',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        r'Start-Process $env:LABO_AUTH_URL',
+      ],
+      environment: {'LABO_AUTH_URL': url.toString()},
     );
+    return res.exitCode == 0;
   } catch (_) {
-    return (
-      ok: false,
-      message: 'Outil ADB introuvable ou transfert USB impossible.',
-    );
+    return false;
   }
 }

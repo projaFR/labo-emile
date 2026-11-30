@@ -11,13 +11,12 @@ import '../version.dart';
 import '../theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/gemini_key_store.dart';
-import '../services/labo_sync_service.dart';
 import '../services/questions_masquees_service.dart';
 import '../services/settings_service.dart';
 import '../services/maj_plateforme.dart';
 import '../widgets/dialogue_cle_gemini.dart';
 import '../widgets/dialogue_maj.dart';
-import '../widgets/dialogue_sync_firebase.dart';
+import '../widgets/bloc_synchronisation.dart';
 import 'exercise_view.dart';
 
 class ParentView extends StatefulWidget {
@@ -70,7 +69,6 @@ class _ParentViewState extends State<ParentView> {
       widget.titresLecons.isEmpty ? null : widget.titresLecons.first;
   late int _diamantsAffiches = widget.currentDiamonds;
   String? _cleGemini;
-  bool _envoiUsbEnCours = false;
   bool _rechercheMaj = false;
 
   @override
@@ -863,121 +861,14 @@ class _ParentViewState extends State<ParentView> {
             ),
             const Divider(height: 30),
             const Text(
-              "☁️ Synchronisation (Téléphone ↔ PC)",
+              "Synchronisation",
               style: TextStyle(
                 fontWeight: FontWeight.bold,
                 color: LaboPalette.muted,
               ),
             ),
-            const SizedBox(height: 6),
-            ListenableBuilder(
-              listenable: LaboSyncService(),
-              builder: (_, _) {
-                final sync = LaboSyncService();
-                final enCours = sync.etat == EtatSyncLabo.synchronisation;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      sync.libelleEtat,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: sync.etat == EtatSyncLabo.erreur
-                            ? LaboPalette.rouge
-                            : LaboPalette.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    if (sync.estConfigure) ...[
-                      OutlinedButton.icon(
-                        onPressed: enCours
-                            ? null
-                            : () async {
-                                final ok = await sync.synchroniserMaintenant();
-                                if (!mounted) return;
-                                _message(
-                                  ok
-                                      ? 'Synchronisation terminée.'
-                                      : (sync.erreur ??
-                                            'La synchronisation a échoué.'),
-                                  erreur: !ok,
-                                );
-                              },
-                        icon: const Icon(Icons.sync),
-                        label: Text(
-                          enCours
-                              ? 'Synchronisation en cours…'
-                              : '🔄 Synchroniser maintenant',
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      if (Theme.of(context).platform == TargetPlatform.windows) ...[
-                        OutlinedButton.icon(
-                          onPressed: enCours || _envoiUsbEnCours
-                              ? null
-                              : () async {
-                                  setState(() => _envoiUsbEnCours = true);
-                                  final res =
-                                      await sync.envoyerSessionAuTelephoneUsb();
-                                  if (!mounted) return;
-                                  setState(() => _envoiUsbEnCours = false);
-                                  _message(res.message, erreur: !res.ok);
-                                },
-                          icon: const Icon(Icons.phone_android),
-                          label: Text(
-                            _envoiUsbEnCours
-                                ? 'Envoi vers le téléphone…'
-                                : '📱 Transférer ce compte au téléphone (USB)',
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                      ],
-                      OutlinedButton.icon(
-                        onPressed: enCours
-                            ? null
-                            : () async {
-                                final code = sync.exporterCodeConnexionIpad();
-                                if (code == null) return;
-                                await Clipboard.setData(
-                                  ClipboardData(text: code),
-                                );
-                                if (!mounted) return;
-                                _message(
-                                  'Code copié ! Colle-le une seule fois dans le Labo sur iPad.',
-                                );
-                              },
-                        icon: const Icon(Icons.copy_all),
-                        label: const Text(
-                          '📋 Copier le code de connexion (iPad / Web)',
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                    ],
-                    OutlinedButton.icon(
-                      onPressed: enCours
-                          ? null
-                          : () async {
-                              final modifie = await ouvrirDialogueSyncFirebase(
-                                context,
-                              );
-                              if (!modifie || !mounted) return;
-                              _message(
-                                sync.estConfigure
-                                    ? 'Synchronisation Firebase activée.'
-                                    : 'Compte Firebase déconnecté.',
-                              );
-                            },
-                      icon: const Icon(Icons.cloud_outlined),
-                      label: Text(
-                        sync.estConfigure
-                            ? '⚙️ Gérer le compte Firebase'
-                            : '☁️ Configurer le compte Firebase',
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
+            const SizedBox(height: 8),
+            BlocSynchronisation(message: _message),
             const Divider(height: 30),
             const Text(
               "💾 Sauvegarde de la progression",

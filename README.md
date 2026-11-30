@@ -1,10 +1,15 @@
-# 🔬 Labo d'Émile — version 2.0.30
+# 🔬 Labo d'Émile — version 2.0.31
 
 Application éducative Flutter (vraie appli Android `fr.thibaut.laboemile`, et PWA web) pour enfants, conçue pour apprendre en s'amusant grâce à un système de leçons injectées par l'IA.
 
 ---
 
 ## 📱 Fonctionnalités
+
+### Connexion et protection des données (2.0.31)
+- Espace Parent > Synchronisation : « Se connecter avec Google » (Android et PC) ou un code de connexion (tous les appareils). Le code ne contient plus les identifiants du PC ; il donne accès au compte : à ne partager avec personne.
+- Les règles Firestore n'ouvrent les leçons et la progression qu'au compte du parent (voir `CONTRAT_SYNC.md`). Connexion e-mail / mot de passe et transfert USB supprimés.
+- Android : réglages donnés à la fabrication (`--dart-define` `LABO_FIREBASE_PROJET`, `LABO_FIREBASE_CLE_API`, `LABO_GOOGLE_CLIENT_WEB`) ; sans eux, pas de bouton Google. Mise en route : [`doc/CONNEXION.md`](doc/CONNEXION.md).
 
 ### Mise à jour sans câble (2.0.30, Android seulement)
 - Au démarrage (une fois par jour au plus, silence sans réseau) et par Espace Parent > « Rechercher une mise à jour », l'appli lit la dernière GitHub Release. Plus récente : question, téléchargement avec progression, vérifications (HTTPS, adresse, taille, empreinte, nom de paquet, version, signature), puis installeur d'Android. Un refus est retenu jusqu'à la version suivante ; le bouton la repropose. Jamais pendant un exercice. Rien sur le web ni sous Windows.
@@ -184,7 +189,7 @@ flutter run -d emulator-5554               # Émulateur Android
 ```
 
 ### APK Android : publication (depuis 2.0.30)
-Chaque push sur `master` avec une nouvelle version (`pubspec.yaml` et `lib/version.dart`, numéro après le `+` plus grand) lance `.github/workflows/release-apk.yml` : APK arm64 signé avec la clé du Labo, publié en Release `vX.Y.Z`. Secrets : `LABO_CLE_BASE64`, `LABO_CLE_MOT_DE_PASSE`. Une Release existante n'est jamais écrasée.
+Chaque push sur `master` avec une nouvelle version (`pubspec.yaml` et `lib/version.dart`, numéro après le `+` plus grand) lance `.github/workflows/release-apk.yml` : APK arm64 signé avec la clé du Labo, publié en Release `vX.Y.Z`. Secrets : `LABO_CLE_BASE64`, `LABO_CLE_MOT_DE_PASSE`. Variables : voir [`doc/CONNEXION.md`](doc/CONNEXION.md). Une Release existante n'est jamais écrasée.
 
 Sur le PC :
 ```bash

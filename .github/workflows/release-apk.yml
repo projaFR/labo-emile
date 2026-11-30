@@ -5,6 +5,9 @@
 # Secrets à créer (Settings > Secrets and variables > Actions) :
 #   LABO_CLE_BASE64        le fichier de clé, codé en base64
 #   LABO_CLE_MOT_DE_PASSE  le mot de passe de la clé
+# Variables à créer (même page, onglet « Variables ») : réglages publics de la
+# connexion Google, voir doc/CONNEXION.md :
+#   LABO_FIREBASE_PROJET, LABO_FIREBASE_CLE_API, LABO_GOOGLE_CLIENT_WEB
 #
 # Jamais déclenché par une pull request. Les actions sont épinglées par SHA.
 name: Publier l'APK Android
@@ -115,6 +118,24 @@ jobs:
           done
           exit $manque
 
+      - name: Vérifier les réglages de connexion
+        env:
+          LABO_FIREBASE_PROJET: ${{ vars.LABO_FIREBASE_PROJET }}
+          LABO_FIREBASE_CLE_API: ${{ vars.LABO_FIREBASE_CLE_API }}
+          LABO_GOOGLE_CLIENT_WEB: ${{ vars.LABO_GOOGLE_CLIENT_WEB }}
+        run: |
+          manque=0
+          for nom in LABO_FIREBASE_PROJET LABO_FIREBASE_CLE_API LABO_GOOGLE_CLIENT_WEB; do
+            if [ -z "${!nom}" ]; then
+              echo "::error::Variable $nom absente. Crée-la (voir doc/CONNEXION.md), puis ouvre cette exécution dans Actions et clique sur Re-run all jobs."
+              manque=1
+            elif [[ ! "${!nom}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+              echo "::error::Variable $nom mal recopiée (espace, guillemet ou retour à la ligne) : corrige-la."
+              manque=1
+            fi
+          done
+          exit $manque
+
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: 'temurin'
@@ -142,7 +163,14 @@ jobs:
         env:
           LABO_CLE_CHEMIN: ${{ runner.temp }}/labo.p12
           LABO_CLE_MOT_DE_PASSE: ${{ secrets.LABO_CLE_MOT_DE_PASSE }}
-        run: flutter build apk --release --target-platform android-arm64
+          LABO_FIREBASE_PROJET: ${{ vars.LABO_FIREBASE_PROJET }}
+          LABO_FIREBASE_CLE_API: ${{ vars.LABO_FIREBASE_CLE_API }}
+          LABO_GOOGLE_CLIENT_WEB: ${{ vars.LABO_GOOGLE_CLIENT_WEB }}
+        run: >-
+          flutter build apk --release --target-platform android-arm64
+          --dart-define="LABO_FIREBASE_PROJET=$LABO_FIREBASE_PROJET"
+          --dart-define="LABO_FIREBASE_CLE_API=$LABO_FIREBASE_CLE_API"
+          --dart-define="LABO_GOOGLE_CLIENT_WEB=$LABO_GOOGLE_CLIENT_WEB"
 
       - name: Vérifier la signature et la version
         env:
@@ -169,6 +197,20 @@ jobs:
             head -n 1 "$RUNNER_TEMP/badging.txt"
             exit 1
           fi
+          # Empreinte publique à déclarer dans Firebase (rien d'autre de la clé).
+          sha1=$(sed -nE 's/^.*certificate SHA-1 digest: ([0-9a-f]+).*$/\1/p' <<< "$certificats" | sort -u)
+          if [[ ! "$sha1" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Empreinte SHA-1 du certificat illisible."
+            exit 1
+          fi
+          sha1=$(sed 's/../&:/g; s/:$//' <<< "$sha1" | tr 'a-f' 'A-F')
+          echo "Appli Android fr.thibaut.laboemile, empreinte SHA-1 du certificat : $sha1"
+          {
+            echo "### Appli Android à déclarer dans Firebase"
+            echo
+            echo "- Nom du package : \`fr.thibaut.laboemile\`"
+            echo "- Empreinte SHA-1 du certificat : \`$sha1\`"
+          } >> "$GITHUB_STEP_SUMMARY"
           mkdir -p sortie
           cp "$apk" "sortie/labo-emile-$VERSION.apk"
 

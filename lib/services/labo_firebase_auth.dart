@@ -12,7 +12,18 @@ class ErreurSyncLabo implements Exception {
   final String message;
   final bool horsLigne;
 
-  const ErreurSyncLabo(this.message, {this.horsLigne = false});
+  /// Firestore refuse ce compte (règles).
+  final bool accesRefuse;
+
+  /// L'utilisateur a renoncé : rien à signaler.
+  final bool annulee;
+
+  const ErreurSyncLabo(
+    this.message, {
+    this.horsLigne = false,
+    this.accesRefuse = false,
+    this.annulee = false,
+  });
 
   @override
   String toString() => message;
@@ -38,12 +49,26 @@ class ConfigFirebaseLabo {
     this.desktopClientSecret,
   });
 
-  Map<String, String> toJson() => {
+  /// Ce qui peut quitter cet appareil : jamais les identifiants du PC.
+  Map<String, String> toJsonPartage() => {
     'projectId': projectId,
     'webApiKey': webApiKey,
     'email': email,
     'refreshToken': refreshToken,
     'uid': uid,
+  };
+
+  ConfigFirebaseLabo sansSecretsBureau() => ConfigFirebaseLabo(
+    projectId: projectId,
+    webApiKey: webApiKey,
+    email: email,
+    refreshToken: refreshToken,
+    uid: uid,
+  );
+
+  /// Session gardée sur cet appareil.
+  Map<String, String> toJson() => {
+    ...toJsonPartage(),
     if (desktopClientId != null && desktopClientId!.isNotEmpty)
       'desktopClientId': desktopClientId!,
     if (desktopClientSecret != null && desktopClientSecret!.isNotEmpty)
@@ -91,7 +116,33 @@ class ConfigFirebaseLabo {
   }
 }
 
-/// Identifiants OAuth Google lus à l'exécution (sur PC depuis Réviser) ou collés.
+const String _prefixeCode = 'LABO1:';
+
+/// Code texte qui connecte un autre appareil au même compte.
+String encoderCodeConnexion(ConfigFirebaseLabo session) {
+  final b64 = base64UrlEncode(
+    utf8.encode(jsonEncode(session.toJsonPartage())),
+  ).replaceAll('=', '');
+  return '$_prefixeCode$b64';
+}
+
+/// Lit un code de connexion (espaces et retours à la ligne ignorés). Les
+/// anciens codes, plus longs, restent acceptés. Nul si le code est invalide.
+ConfigFirebaseLabo? lireCodeConnexion(String saisie) {
+  var propre = saisie.replaceAll(RegExp(r'\s+'), '');
+  if (propre.startsWith(_prefixeCode)) {
+    propre = propre.substring(_prefixeCode.length);
+  }
+  try {
+    return ConfigFirebaseLabo.tryParse(
+      utf8.decode(base64Url.decode(base64Url.normalize(propre))),
+    );
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Identifiants OAuth Google lus à l'exécution (sur PC depuis Réviser).
 class ConfigOAuthGoogleLabo {
   final String projectId;
   final String webApiKey;
@@ -239,37 +290,7 @@ List<int> sha256Bytes(List<int> message) {
   return out;
 }
 
-/// Accepte soit une clé API Web brute (`AIza...`), soit le JSON complet d'une
-/// configuration Firebase (`webApiKey` ou `apiKey`, et `projectId`).
-({String projectId, String webApiKey}) extraireCleOuJsonFirebase(
-  String saisie, {
-  String projectIdDefaut = 'reviser-bdd1a',
-}) {
-  final defaut = projectIdDefaut.trim().isEmpty
-      ? 'reviser-bdd1a'
-      : projectIdDefaut.trim();
-  final propre = saisie.trim();
-  if (propre.startsWith('{')) {
-    try {
-      final json = jsonDecode(propre);
-      if (json is Map<String, dynamic>) {
-        final rawCle = json['webApiKey'] ?? json['apiKey'];
-        final rawProj = json['projectId'];
-        final cle = rawCle is String ? rawCle.trim() : '';
-        final proj = (rawProj is String && rawProj.trim().isNotEmpty)
-            ? rawProj.trim()
-            : defaut;
-        return (projectId: proj, webApiKey: cle);
-      }
-    } catch (_) {
-      return (projectId: defaut, webApiKey: '');
-    }
-    return (projectId: defaut, webApiKey: '');
-  }
-  return (projectId: defaut, webApiKey: propre);
-}
-
-/// Authentification Firebase REST (e-mail + mot de passe) en Dart pur.
+/// Authentification Firebase REST (compte Google) en Dart pur.
 class LaboFirebaseAuth {
   LaboFirebaseAuth({
     required Future<String?> Function() lireStockage,
@@ -304,45 +325,6 @@ class LaboFirebaseAuth {
     return _config;
   }
 
-  Future<ConfigFirebaseLabo> connecter({
-    required String projectId,
-    required String webApiKey,
-    required String email,
-    required String motDePasse,
-  }) async {
-    final proj = projectId.trim();
-    final cle = webApiKey.trim();
-    final mail = email.trim();
-    if (proj.isEmpty || cle.isEmpty) {
-      throw const ErreurSyncLabo('Renseigne la clé API Web Firebase.');
-    }
-    if (mail.isEmpty || motDePasse.isEmpty) {
-      throw const ErreurSyncLabo('Renseigne l’e-mail et le mot de passe.');
-    }
-
-    final uri = Uri.https(
-      'identitytoolkit.googleapis.com',
-      '/v1/accounts:signInWithPassword',
-      {'key': cle},
-    );
-    final data = await _postJson(
-      uri,
-      jsonEncode({
-        'email': mail,
-        'password': motDePasse,
-        'returnSecureToken': true,
-      }),
-      {'Content-Type': 'application/json'},
-    );
-
-    return _finaliserConnexion(
-      data: data,
-      projectId: proj,
-      webApiKey: cle,
-      emailRepli: mail,
-    );
-  }
-
   Future<ConfigFirebaseLabo> connecterAvecGoogleIdToken({
     required String projectId,
     required String webApiKey,
@@ -354,7 +336,7 @@ class LaboFirebaseAuth {
     final cle = webApiKey.trim();
     final tok = googleIdToken.trim();
     if (proj.isEmpty || cle.isEmpty || tok.isEmpty) {
-      throw const ErreurSyncLabo('Paramètres Google Firebase incomplets.');
+      throw const ErreurSyncLabo('Connexion Google indisponible.');
     }
 
     final uri = Uri.https(
@@ -386,7 +368,6 @@ class LaboFirebaseAuth {
     required Map<String, Object?> data,
     required String projectId,
     required String webApiKey,
-    String emailRepli = '',
     String? desktopClientId,
     String? desktopClientSecret,
   }) async {
@@ -394,13 +375,13 @@ class LaboFirebaseAuth {
     final idToken = data['idToken'];
     final refreshToken = data['refreshToken'];
     if (uid is! String || idToken is! String || refreshToken is! String) {
-      throw const ErreurSyncLabo('Réponse de Firebase inexploitable.');
+      throw const ErreurSyncLabo('Réponse illisible.');
     }
 
     final nouvelle = ConfigFirebaseLabo(
       projectId: projectId,
       webApiKey: webApiKey,
-      email: (data['email'] as String?) ?? emailRepli,
+      email: (data['email'] as String?) ?? '',
       refreshToken: refreshToken,
       uid: uid,
       desktopClientId: desktopClientId,
@@ -412,7 +393,7 @@ class LaboFirebaseAuth {
     return nouvelle;
   }
 
-  /// Importe directement une session déjà authentifiée (ex. reçue via USB).
+  /// Reprend une session déjà authentifiée (code de connexion).
   Future<void> importerSession(ConfigFirebaseLabo session) async {
     _config = session;
     _idToken = null;
@@ -423,7 +404,7 @@ class LaboFirebaseAuth {
   Future<String> obtenirJetonValide() async {
     final cfg = _config;
     if (cfg == null) {
-      throw const ErreurSyncLabo('Synchronisation Firebase non configurée.');
+      throw const ErreurSyncLabo('Non connecté.');
     }
     final tok = _idToken;
     final exp = _expiration;
@@ -442,7 +423,11 @@ class LaboFirebaseAuth {
 
     final frais = data['id_token'];
     if (frais is! String) {
-      throw const ErreurSyncLabo('Réponse de Firebase inexploitable.');
+      throw const ErreurSyncLabo('Réponse illisible.');
+    }
+    // Déconnecté ou changé de compte pendant l'attente : ne rien réécrire.
+    if (!identical(_config, cfg)) {
+      throw const ErreurSyncLabo('Non connecté.');
     }
     _memoriserJeton(frais, data['expires_in']);
     final nouveauRefresh = data['refresh_token'];
@@ -487,7 +472,7 @@ class LaboFirebaseAuth {
           .timeout(timeout);
     } on TimeoutException {
       throw const ErreurSyncLabo(
-        "Firebase n'a pas répondu à temps.",
+        'Pas de réponse.',
         horsLigne: true,
       );
     } catch (_) {
@@ -498,9 +483,7 @@ class LaboFirebaseAuth {
     try {
       data = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, Object?>;
     } catch (_) {
-      throw ErreurSyncLabo(
-        'Réponse de Firebase illisible (code ${response.statusCode}).',
-      );
+      throw ErreurSyncLabo('Réponse illisible (${response.statusCode}).');
     }
 
     if (response.statusCode != 200) {
@@ -513,33 +496,15 @@ class LaboFirebaseAuth {
 
   static String _traduireErreurAuth(String codeMsg, int statusCode) {
     final m = codeMsg.toUpperCase();
-    if (m.contains('INVALID_LOGIN_CREDENTIALS') ||
-        m.contains('INVALID_PASSWORD') ||
-        m.contains('EMAIL_NOT_FOUND') ||
-        m.contains('USER_NOT_FOUND')) {
-      return 'E-mail ou mot de passe incorrect.';
-    }
-    if (m.contains('INVALID_EMAIL')) {
-      return 'Adresse e-mail invalide.';
-    }
-    if (m.contains('USER_DISABLED')) {
-      return 'Ce compte a été désactivé dans Firebase.';
-    }
-    if (m.contains('API_KEY')) {
-      return 'Clé API Web Firebase invalide.';
-    }
-    if (m.contains('OPERATION_NOT_ALLOWED')) {
-      return 'Ce mode de connexion est désactivé dans Firebase Authentication.';
-    }
-    if (m.contains('INVALID_IDP_RESPONSE')) {
-      return 'Jeton Google refusé par Firebase.';
+    if (m.contains('USER_DISABLED') || m.contains('USER_NOT_FOUND')) {
+      return 'Compte désactivé.';
     }
     if (m.contains('TOO_MANY_ATTEMPTS')) {
-      return 'Trop d’essais : réessaie dans quelques minutes.';
+      return 'Trop d’essais. Réessaie plus tard.';
     }
     if (m.contains('TOKEN_EXPIRED') || m.contains('INVALID_REFRESH_TOKEN')) {
-      return 'Session expirée : reconnecte le compte dans l’Espace Parent.';
+      return 'Session expirée. Reconnecte-toi.';
     }
-    return 'Connexion Firebase refusée (code $statusCode).';
+    return 'Connexion refusée ($statusCode).';
   }
 }

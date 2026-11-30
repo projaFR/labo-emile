@@ -2,6 +2,8 @@
 
 Une fois ceci fait, chaque nouvelle version envoyée sur GitHub est fabriquée toute seule, et le téléphone la propose : « Nouvelle version disponible : mettre à jour ? ».
 
+Les réglages de la connexion Google (obligatoires depuis la 2.0.31) sont expliqués dans [`CONNEXION.md`](CONNEXION.md).
+
 Les étapes A et B se font **une seule fois**. L'étape A et ses secrets doivent être faits **avant** le premier envoi (push) de la version 2.0.30.
 
 ## A. Créer la clé de signature (sur le PC)
@@ -52,13 +54,13 @@ Pourquoi : « Restaurer une sauvegarde » remplace la progression **partout**, a
 La sauvegarde garde, elle : diamants, étoiles, leçons et dictées, mémoire des questions, mots découverts, questions masquées, sons, vibrations, temps du chrono et niveau. La synchro ramène la même chose **sauf** sons, vibrations, chrono et niveau.
 
 1. **Synchro.** Synchronise d'abord les autres appareils où Émile a joué, puis ce téléphone : Espace Parent, **Synchroniser maintenant**. Vérifie le message « Synchronisation terminée » et note le nombre de diamants.
-2. **Code de connexion.** Sur ce téléphone, bouton **Copier le code de connexion (iPad / Web)**, et colle-le dans une note à part. Ce code donne accès au compte : ne le partage pas, efface la note à la fin. (Pas de synchro configurée ? Saute les étapes 1, 2 et 8 : seule la sauvegarde compte.)
+2. **Code de connexion.** Sur ce téléphone, bouton **Copier le code de connexion (iPad / Web)** (**Copier le code** depuis la 2.0.31), et colle-le dans une note à part. Ce code donne accès au compte : ne le partage pas, efface la note à la fin. (Pas de synchro configurée ? Saute les étapes 1, 2 et 8 : seule la sauvegarde compte.)
 3. **Sauvegarde.** Espace Parent, **Copier la sauvegarde**, puis colle-la hors de l'appli (message à toi-même ou fichier).
 4. **Vérifie la sauvegarde** : recopie le texte depuis ce message, **Restaurer une sauvegarde**, colle, **VÉRIFIER**. Le résumé doit montrer les bons diamants et leçons. Appuie sur **ANNULER**. Si le texte est refusé, il est coupé : envoie-le autrement, ne continue pas.
 5. **Désinstalle** le Labo d'Émile.
 6. **Installe** depuis le téléphone : ouvre <https://github.com/projaFR/labo-emile/releases>, touche le fichier `labo-emile-X.Y.Z.apk`, puis ouvre-le. Android demande d'autoriser le navigateur à installer des applis : active-le, reviens, **Installer**. (Si Play Protect s'inquiète : « Installer quand même ».)
 7. **Restaure** : ouvre le Labo, Espace Parent (code `1234`), **Restaurer une sauvegarde**, colle la sauvegarde de l'étape 3, **VÉRIFIER**, **RESTAURER**.
-8. **Reconnecte et synchronise** : Espace Parent, **Configurer le compte Firebase**, « Ou coller un code de connexion », colle le code, **Connecter cet appareil**. Puis **Synchroniser maintenant**.
+8. **Reconnecte et synchronise** : Espace Parent, rubrique **Synchronisation**, colle le code dans « Coller le code », **Se connecter** (ou **Se connecter avec Google**). Puis **Synchroniser**.
 9. Vérifie les diamants et les leçons. Remets le code parent, la clé Gemini et la voix. Efface la note du code de connexion.
 
 Pour le **deuxième téléphone**, recommence à l'étape 1 (nouvelle synchro, **nouvelle** sauvegarde prise sur ce téléphone : ne réutilise pas celle du premier).

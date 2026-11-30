@@ -18,7 +18,7 @@ LessonModel _lecon(String titre, {String? succes}) => LessonModel(
 );
 
 void main() {
-  group('identifiantLeconSync & extraireCleOuJsonFirebase', () {
+  group('identifiantLeconSync', () {
     test('identifiantLeconSync produit un id stable et sans accents', () {
       final id1 = identifiantLeconSync('Français', 'Pluriel en -OU');
       final id2 = identifiantLeconSync('Français', 'Pluriel en -OU');
@@ -27,17 +27,6 @@ void main() {
       expect(RegExp(r'^[a-z0-9_-]+$').hasMatch(id1), isTrue);
     });
 
-    test('extraireCleOuJsonFirebase lit clé brute et JSON complet', () {
-      final brute = extraireCleOuJsonFirebase('  AIzaRawKey  ');
-      expect(brute.projectId, 'reviser-bdd1a');
-      expect(brute.webApiKey, 'AIzaRawKey');
-
-      final json = extraireCleOuJsonFirebase(
-        '{"projectId": "mon-proj", "webApiKey": "AIzaJsonKey"}',
-      );
-      expect(json.projectId, 'mon-proj');
-      expect(json.webApiKey, 'AIzaJsonKey');
-    });
   });
 
   group('LaboFirebaseAuth & LaboFirestoreClient', () {
@@ -77,15 +66,14 @@ void main() {
         horloge: () => now,
       );
 
-      final cfg = await auth.connecter(
+      final cfg = await auth.connecterAvecGoogleIdToken(
         projectId: 'reviser-bdd1a',
         webApiKey: 'AIza1',
-        email: 'labo@emile.local',
-        motDePasse: 'secret',
+        googleIdToken: 'jeton-google',
       );
       expect(cfg.uid, 'uid123');
       expect(saved, isNotNull);
-      expect(saved!.contains('secret'), isFalse);
+      expect(saved!.contains('jeton-google'), isFalse);
 
       expect(await auth.obtenirJetonValide(), 'tok-1');
       expect(appels, 1);
@@ -103,24 +91,23 @@ void main() {
         client: MockClient(
           (_) async => http.Response(
             jsonEncode({
-              'error': {'message': 'INVALID_LOGIN_CREDENTIALS'},
+              'error': {'message': 'TOKEN_EXPIRED'},
             }),
             400,
           ),
         ),
       );
       await expectLater(
-        () => auth.connecter(
+        () => auth.connecterAvecGoogleIdToken(
           projectId: 'reviser-bdd1a',
           webApiKey: 'AIza1',
-          email: 'labo@emile.local',
-          motDePasse: 'faux',
+          googleIdToken: 'jeton-google',
         ),
         throwsA(
           isA<ErreurSyncLabo>().having(
             (e) => e.message,
             'message',
-            contains('E-mail ou mot de passe incorrect'),
+            contains('Session expirée'),
           ),
         ),
       );

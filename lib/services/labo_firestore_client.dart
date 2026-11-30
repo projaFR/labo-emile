@@ -116,7 +116,7 @@ class LaboFirestoreClient {
       return await requete({'Authorization': 'Bearer $token'}).timeout(timeout);
     } on TimeoutException {
       throw const ErreurSyncLabo(
-        "Firebase n'a pas répondu à temps.",
+        'Pas de réponse.',
         horsLigne: true,
       );
     } catch (_) {
@@ -126,13 +126,17 @@ class LaboFirestoreClient {
 
   void _verifier(http.Response response) {
     if (response.statusCode == 200) return;
-    if (response.statusCode == 401 || response.statusCode == 403) {
+    if (response.statusCode == 403) {
       throw const ErreurSyncLabo(
-        'Firebase refuse l’accès : vérifie les règles Firestore ou reconnecte le compte.',
+        'Ce compte n’a pas accès.',
+        accesRefuse: true,
       );
     }
+    if (response.statusCode == 401) {
+      throw const ErreurSyncLabo('Session expirée. Reconnecte-toi.');
+    }
     throw ErreurSyncLabo(
-      'Firebase a répondu avec une erreur (code ${response.statusCode}).',
+      'La synchronisation a échoué (${response.statusCode}).',
     );
   }
 }

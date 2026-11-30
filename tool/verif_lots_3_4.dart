@@ -23,20 +23,13 @@ LessonModel _lecon(String titre, {String? succes}) => LessonModel(
 );
 
 Future<void> main() async {
-  // 1. identifiantLeconSync & extraireCleOuJsonFirebase.
+  // 1. identifiantLeconSync.
   final id1 = identifiantLeconSync('Français', 'Pluriel en -OU');
   final id2 = identifiantLeconSync('Français', 'Pluriel en -OU');
   assert(id1 == id2 && id1.startsWith('francais-pluriel-en-ou_'));
   assert(RegExp(r'^[a-z0-9_-]+$').hasMatch(id1));
 
-  final brute = extraireCleOuJsonFirebase('  AIzaRawKey  ');
-  assert(brute.projectId == 'reviser-bdd1a' && brute.webApiKey == 'AIzaRawKey');
-  final jsonCfg = extraireCleOuJsonFirebase(
-    '{"projectId": "proj-x", "webApiKey": "AIzaJsonKey"}',
-  );
-  assert(jsonCfg.projectId == 'proj-x' && jsonCfg.webApiKey == 'AIzaJsonKey');
-
-  // 2. LaboFirebaseAuth (signInWithPassword + refresh + erreurs).
+  // 2. LaboFirebaseAuth (connexion + refresh + erreurs).
   String? saved;
   var now = DateTime(2026, 11, 17, 1, 0);
   var appels = 0;
@@ -69,13 +62,12 @@ Future<void> main() async {
     }),
   );
 
-  final cfg = await auth.connecter(
+  final cfg = await auth.connecterAvecGoogleIdToken(
     projectId: 'reviser-bdd1a',
     webApiKey: 'AIzaTest',
-    email: 'labo@emile.local',
-    motDePasse: 'motdepasse',
+    googleIdToken: 'jeton-google',
   );
-  assert(cfg.uid == 'uid123' && saved != null && !saved!.contains('motdepasse'));
+  assert(cfg.uid == 'uid123' && saved != null && !saved!.contains('jeton-google'));
   assert(await auth.obtenirJetonValide() == 'tok-1' && appels == 1);
   now = now.add(const Duration(hours: 2));
   assert(await auth.obtenirJetonValide() == 'tok-2' && appels == 2);
@@ -87,7 +79,7 @@ Future<void> main() async {
     client: MockClient(
       (_) async => http.Response(
         jsonEncode({
-          'error': {'message': 'INVALID_LOGIN_CREDENTIALS'},
+          'error': {'message': 'TOKEN_EXPIRED'},
         }),
         400,
       ),
@@ -95,16 +87,15 @@ Future<void> main() async {
   );
   var msgErr = '';
   try {
-    await authErr.connecter(
+    await authErr.connecterAvecGoogleIdToken(
       projectId: 'reviser-bdd1a',
       webApiKey: 'AIzaTest',
-      email: 'labo@emile.local',
-      motDePasse: 'faux',
+      googleIdToken: 'jeton-google',
     );
   } on ErreurSyncLabo catch (e) {
     msgErr = e.message;
   }
-  assert(msgErr.contains('E-mail ou mot de passe incorrect'));
+  assert(msgErr.contains('Session expirée'));
 
   // 3. LaboFirestoreClient (encodage, décodage, get 404, list, set).
   String? derniereMethode;
