@@ -224,52 +224,111 @@ FormeVerbe? formeAvecNom(MotDictee v, int personne) {
   return null;
 }
 
-/// Verbes en entier : toutes les formes. Pour il/elle et ils/elles, la moitié
-/// des phrases a un nom pour sujet (« admire » et « admirent » se prononcent
-/// pareil).
-List<FormeVerbe> choisirFormes(DicteeModel d, Memoire memoire, {Random? rng}) {
-  final depart = (rng ?? Random()).nextInt(2);
-  final verbes = [
-    for (final m in d.mots)
-      if (m.estVerbe) m,
-  ];
-  return [
-    for (final f in _faiblesDabord(
-      formesDe(d),
-      (f) => cleForme(d.langue, f.forme),
-      memoire,
-    ))
-      // Un verbe sur deux au singulier, les autres au pluriel.
-      (verbes.indexOf(f.verbe) + depart + (f.personne == 5 ? 1 : 0)).isEven
-          ? formeAvecNom(f.verbe, f.personne) ?? f
-          : f,
-  ];
-}
-
 /// Vrai si la forme a une phrase qui la contient.
 bool _aSaPhrase(FormeVerbe f) =>
     f.phrase.isNotEmpty &&
     _positionMot(f.phrase, decomposerForme(f.forme).verbe) >= 0;
 
-/// Soirs de dictée de mots : une forme au hasard par verbe, dans une phrase.
-List<FormeVerbe> formesDuSoir(DicteeModel d, {Random? rng}) {
+/// Nombre de formes de chaque verbe dans une dictée de mots.
+const int kFormesParVerbe = 2;
+
+bool _troisieme(FormeVerbe f) => f.personne == 2 || f.personne == 5;
+
+/// Ordre au hasard où les 3e personnes passent le plus souvent devant.
+List<FormeVerbe> _tirage(Iterable<FormeVerbe> formes, Random r) {
+  final reste = [...formes];
+  int poids(FormeVerbe f) => _troisieme(f) ? 4 : 1;
+  final res = <FormeVerbe>[];
+  while (reste.isNotEmpty) {
+    var n = r.nextInt(reste.fold(0, (s, f) => s + poids(f)));
+    var i = 0;
+    while (n >= poids(reste[i])) {
+      n -= poids(reste[i++]);
+    }
+    res.add(reste.removeAt(i));
+  }
+  return res;
+}
+
+/// Soirs de dictée de mots : [kFormesParVerbe] formes par verbe, dans une
+/// phrase. D'abord les formes ratées à revoir, puis celles pas encore posées
+/// pour cette dictée ([vus]), puis au hasard. Quand tout a été posé, un verbe
+/// irrégulier prend une forme de plus à un verbe en -er (même total).
+///
+/// S'il reste trop peu de soirs avant la veille du bilan pour tout poser, les
+/// 3e personnes passent d'abord : le nombre de phrases n'augmente jamais.
+List<FormeVerbe> formesDuSoir(
+  DicteeModel d, {
+  required Memoire memoire,
+  Set<String> vus = const {},
+  Random? rng,
+}) {
   final r = rng ?? Random();
+  final bilan = dateDuBilan(d);
+  // Soirs de dictée de mots restants, celui-ci compris.
+  final soirs = bilan == null ? 0 : ecartJours(memoire.horloge(), bilan) - 1;
+  String cle(FormeVerbe f) => cleForme(d.langue, f.forme);
+  bool ratee(FormeVerbe f) {
+    final e = memoire.etat(cle(f));
+    return e != null && e.boite == 1 && e.ratees > 0 && memoire.estDue(cle(f));
+  }
+
   final parVerbe = <MotDictee, List<FormeVerbe>>{};
   for (final f in formesDe(d)) {
     parVerbe.putIfAbsent(f.verbe, () => []).add(f);
   }
-  final res = <FormeVerbe>[];
-  final cles = <String>{};
-  for (final formes in parVerbe.values) {
+  final choix = <MotDictee, List<FormeVerbe>>{};
+  for (final e in parVerbe.entries) {
     final avecPhrase = [
-      for (final f in formes)
+      for (final f in e.value)
         if (_aSaPhrase(f) || formeAvecNom(f.verbe, f.personne) != null) f,
     ];
-    final choix = avecPhrase.isEmpty ? formes : avecPhrase;
-    final f = choix[r.nextInt(choix.length)];
-    final nom = formeAvecNom(f.verbe, f.personne);
-    final retenue = nom != null && (!_aSaPhrase(f) || r.nextBool()) ? nom : f;
-    if (cles.add(cleForme(d.langue, retenue.forme))) res.add(retenue);
+    choix[e.key] = avecPhrase.isEmpty ? e.value : avecPhrase;
+  }
+
+  final quotas = {for (final v in choix.keys) v: kFormesParVerbe};
+  final toutPose = choix.values.every(
+    (l) => l.every((f) => vus.contains(cle(f))),
+  );
+  if (toutPose && d.langue == 'fr') {
+    final plus = [
+      for (final v in choix.keys)
+        if (!estRegulierEr(v) && choix[v]!.length > kFormesParVerbe) v,
+    ];
+    final moins = [
+      for (final v in choix.keys)
+        if (estRegulierEr(v) && choix[v]!.where(ratee).length < kFormesParVerbe)
+          v,
+    ];
+    if (plus.isNotEmpty && moins.isNotEmpty) {
+      quotas[plus[r.nextInt(plus.length)]] = kFormesParVerbe + 1;
+      quotas[moins[r.nextInt(moins.length)]] = kFormesParVerbe - 1;
+    }
+  }
+
+  final res = <FormeVerbe>[];
+  final cles = <String>{};
+  for (final e in choix.entries) {
+    final ordre = _tirage(e.value, r);
+    var nouvelles = [
+      for (final f in ordre)
+        if (!vus.contains(cle(f))) f,
+    ];
+    if (soirs > 0 && nouvelles.length > soirs * kFormesParVerbe) {
+      nouvelles = [
+        ...nouvelles.where(_troisieme),
+        ...nouvelles.where((f) => !_troisieme(f)),
+      ];
+    }
+    var reste = quotas[e.key]!;
+    for (final f in [...ordre.where(ratee), ...nouvelles, ...ordre]) {
+      if (reste == 0) break;
+      if (!cles.add(cle(f))) continue;
+      reste--;
+      // Sujet nom (le vrai piège) trois fois sur quatre quand il existe.
+      final nom = formeAvecNom(f.verbe, f.personne);
+      res.add(nom != null && (!_aSaPhrase(f) || r.nextInt(4) > 0) ? nom : f);
+    }
   }
   return res;
 }
@@ -284,14 +343,13 @@ List<String> phrasesBilan(DicteeModel d) => [
 enum ActiviteDictee {
   decouvrir('Découvrir les mots', '👀', 0),
   mots('Dictée de mots', '👂', 1),
-  verbes('Les verbes', '🏃', null),
   bilan('Dictée bilan blanche', '📝', 2);
 
   final String nom;
   final String icone;
 
-  /// Étoile gagnée par cette activité (null : aucune).
-  final int? etoile;
+  /// Étoile gagnée par cette activité.
+  final int etoile;
   const ActiviteDictee(this.nom, this.icone, this.etoile);
 
   /// Impossible sans entendre.
@@ -302,14 +360,12 @@ enum ActiviteDictee {
 List<ActiviteDictee> activitesDisponibles(DicteeModel d) => [
   ActiviteDictee.decouvrir,
   ActiviteDictee.mots,
-  if (formesDe(d).isNotEmpty) ActiviteDictee.verbes,
   if (phrasesBilan(d).isNotEmpty) ActiviteDictee.bilan,
 ];
 
 /// Activité proposée aujourd'hui, d'après la date de la dictée bilan : premier
-/// soir découvrir, veille du bilan bilan blanc, entre les deux dictée de mots
-/// (dont deux soirs de verbes), après le bilan dictée de mots. Les autres
-/// restent toujours accessibles : un soir manqué ne bloque rien.
+/// soir découvrir, veille du bilan bilan blanc, entre les deux et après le
+/// bilan dictée de mots. Les autres restent toujours accessibles : un soir manqué ne bloque rien.
 ActiviteDictee proposerActivite(DateTime date, DicteeModel d, Set<String> vus) {
   final reste = motsNonDecouverts(d, vus).length;
   final bilan = dateDuBilan(d);
@@ -320,14 +376,7 @@ ActiviteDictee proposerActivite(DateTime date, DicteeModel d, Set<String> vus) {
       reste < motsNonDecouverts(d, const {}).length) {
     return ActiviteDictee.bilan;
   }
-  if (reste > 0) return ActiviteDictee.decouvrir;
-  if (avant != null &&
-      avant > 1 &&
-      formesDe(d).isNotEmpty &&
-      estSoirVerbes(date, d)) {
-    return ActiviteDictee.verbes;
-  }
-  return ActiviteDictee.mots;
+  return reste > 0 ? ActiviteDictee.decouvrir : ActiviteDictee.mots;
 }
 
 /// La dictée de la semaine : la plus récemment ajoutée (à égalité, la
@@ -384,10 +433,10 @@ class ItemDictee {
   final List<String> autresFormes;
 
   /// Découverte : clé du mot marqué « découvert » une fois la question finie
-  /// (vide : aucun ; un verbe l'est après son tableau).
+  /// (vide : aucun ; un verbe l'est une fois son tableau lu).
   final String decouvre;
 
-  /// Tableau du présent : une question par personne.
+  /// Tableau du présent (à lire) : une ligne par personne.
   final List<ItemDictee> lignes;
 
   /// Tableau : verbe régulier en -er.
@@ -688,8 +737,8 @@ ItemDictee itemTableau(String langue, MotDictee verbe) {
       _avecPoint(verbe.mot),
       for (final l in lignes) _avecPoint(l.reponseEntiere),
     ].join(' '),
-    consigne: 'Écris le verbe « ${verbe.mot} » au présent.',
-    indice: 'Regarde la fin de chaque verbe.',
+    consigne: 'Lis le verbe « ${verbe.mot} » au présent.',
+    indice: '',
     decouvre: cleMot(langue, verbe.mot),
     lignes: lignes,
     regulierEr: langue == 'fr' && estRegulierEr(verbe),
@@ -699,11 +748,13 @@ ItemDictee itemTableau(String langue, MotDictee verbe) {
 
 /// Questions d'une séance (l'ordre de passage est tiré au hasard au
 /// lancement ; les tableaux de la découverte viennent après les mots).
+/// [vus] : clés des mots découverts et des formes déjà posées.
 List<ItemDictee> composerSeance(
   ActiviteDictee activite,
   DicteeModel d, {
   required Memoire memoire,
   Iterable<DicteeModel> autres = const [],
+  Set<String> vus = const {},
   Random? rng,
 }) {
   switch (activite) {
@@ -724,11 +775,7 @@ List<ItemDictee> composerSeance(
     case ActiviteDictee.mots:
       return [
         for (final c in choisirMots(d, autres, memoire)) itemMot(c),
-        for (final f in formesDuSoir(d, rng: rng)) itemForme(d.langue, f),
-      ];
-    case ActiviteDictee.verbes:
-      return [
-        for (final f in choisirFormes(d, memoire, rng: rng))
+        for (final f in formesDuSoir(d, memoire: memoire, vus: vus, rng: rng))
           itemForme(d.langue, f),
       ];
     case ActiviteDictee.bilan:
@@ -828,7 +875,4 @@ bool etoileSeance(
   ActiviteDictee activite, {
   required int rates,
   required bool toutDecouvert,
-}) =>
-    activite.etoile != null &&
-    rates == 0 &&
-    (activite != ActiviteDictee.decouvrir || toutDecouvert);
+}) => rates == 0 && (activite != ActiviteDictee.decouvrir || toutDecouvert);

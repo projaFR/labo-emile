@@ -43,7 +43,7 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
     if (mounted) setState(() {});
   }
 
-  String _detail(ActiviteDictee a, DicteeModel d, Set<String> vus, Memoire m) {
+  String _detail(ActiviteDictee a, DicteeModel d, Set<String> vus) {
     switch (a) {
       case ActiviteDictee.decouvrir:
         final reste = motsNonDecouverts(d, vus).length;
@@ -52,15 +52,6 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
             : '$reste mot${reste > 1 ? 's' : ''} à découvrir';
       case ActiviteDictee.mots:
         return 'Tous les mots de la feuille, dans le désordre';
-      case ActiviteDictee.verbes:
-        final formes = formesDe(d);
-        final jamais = formes
-            .where((f) => m.etat(cleForme(d.langue, f.forme)) == null)
-            .length;
-        return jamais == 0
-            ? 'Toutes les personnes ont été vues'
-            : '$jamais forme${jamais > 1 ? 's' : ''} à travailler sur '
-                  '${formes.length}';
       case ActiviteDictee.bilan:
         final n = phrasesBilan(d).length;
         return '$n phrase${n > 1 ? 's' : ''}, comme à l\'école';
@@ -152,13 +143,10 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                       subtitle: Text(
                         [
                           if (a == duJour) 'Conseillé aujourd\'hui',
-                          _detail(a, d, vus, memoire),
+                          _detail(a, d, vus),
                         ].join('\n'),
                       ),
-                      trailing:
-                          a.etoile != null &&
-                              a.etoile! < etoiles.length &&
-                              etoiles[a.etoile!]
+                      trailing: a.etoile < etoiles.length && etoiles[a.etoile]
                           ? const Text('⭐', style: TextStyle(fontSize: 22))
                           : const Icon(Icons.chevron_right),
                       onTap: () => _lancer(a),

@@ -34,26 +34,6 @@ DateTime? dateDuBilan(DicteeModel d) {
   return ajout == null ? null : lundiSuivant(ajout);
 }
 
-/// Rangs (à partir de 0) des soirs « verbes » parmi [k] soirs placés entre le
-/// soir de découverte et la veille du bilan : deux dès qu'il y a 4 soirs, un
-/// seul avec 2 ou 3 soirs, aucun avec un seul.
-Set<int> rangsSoirsVerbes(int k) {
-  if (k < 2) return const {};
-  if (k < 4) return const {1};
-  return {1, k - 2 > 3 ? k - 2 : 3};
-}
-
-/// Vrai si le jour [date] est un des soirs « verbes » de cette dictée.
-bool estSoirVerbes(DateTime date, DicteeModel d) {
-  final bilan = dateDuBilan(d);
-  if (bilan == null) return false;
-  final premier =
-      lireJour(d.ajoutee) ?? DateTime(bilan.year, bilan.month, bilan.day - 7);
-  // Soirs « entre » : du lendemain de l'ajout à l'avant-veille du bilan.
-  final k = ecartJours(premier, bilan) - 2;
-  return rangsSoirsVerbes(k).contains(ecartJours(premier, date) - 1);
-}
-
 const List<String> _jours = [
   'lundi',
   'mardi',

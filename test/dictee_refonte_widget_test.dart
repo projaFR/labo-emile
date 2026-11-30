@@ -138,56 +138,62 @@ void main() {
     expect(find.text('Séance terminée, bravo !'), findsOneWidget);
   });
 
-  testWidgets('découverte : tableau à regarder, cacher, écrire', (
-    tester,
-  ) async {
+  testWidgets('découverte : le tableau se lit, rien à écrire', (tester) async {
     await _preparer(tester);
     final d = complete();
     final admirer = d.mots.firstWhere((m) => m.mot == 'admirer');
-    final item = itemTableau('fr', admirer);
     final decouverts = <String>[];
-    var reussites = 0;
     await tester.pumpWidget(
       _appli(
         DicteeSeanceScreen(
           dictee: d,
           activite: ActiviteDictee.decouvrir,
-          items: [item],
+          items: [itemTableau('fr', admirer)],
           voix: _Voix(),
-          onSuccess: () => reussites++,
+          onSuccess: () => fail('aucune récompense pour une lecture'),
           onFailure: () {},
           onDecouvert: decouverts.add,
-          onTerminee: (r) => r == 0,
+          onTerminee: (r) => r == 0 && decouverts.isNotEmpty,
         ),
       ),
     );
     await tester.pumpAndSettle();
     await _toucher(tester, find.text('Commencer'));
     expect(find.text('Verbes en -er : e, es, e, ons, ez, ent'), findsOneWidget);
-    await _toucher(tester, find.text('Je le cache et j\'écris'));
-    expect(find.textContaining('Verbes en -er'), findsNothing);
-    for (var i = 0; i < 6; i++) {
-      await tester.enterText(
-        find.byKey(Key('ligne_$i')),
-        i == 5 ? 'admire' : item.lignes[i].attendu,
-      );
-    }
-    await _toucher(tester, find.text('Vérifier'));
-    expect(find.textContaining('« ils » → -ent'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
     expect(decouverts, isEmpty);
-    // Double appui sans changement : le 2e essai n'est pas consommé.
-    await _toucher(tester, find.text('Vérifier'));
-    expect(find.text('Réécris-le juste :'), findsNothing);
-    await tester.enterText(find.byKey(const Key('ligne_5')), 'ils admirent');
-    await _toucher(tester, find.text('Vérifier'));
+    await _toucher(tester, find.text('J\'ai lu'));
     expect(decouverts, [cleMot('fr', 'admirer')]);
-    expect(reussites, 1);
-    expect(
-      MemoireService().memoire.etat(cleForme('fr', 'ils admirent')),
-      isNotNull,
-    );
-    await _toucher(tester, find.text('Voir le résultat'));
+    expect(MemoireService().memoire.nombreSuivies, 0);
     expect(find.text('⭐ Étoile gagnée !'), findsOneWidget);
+  });
+
+  testWidgets('une forme posée est notée pour la rotation', (tester) async {
+    await _preparer(tester);
+    final d = complete();
+    final admirer = d.mots.firstWhere((m) => m.mot == 'admirer');
+    final item = itemForme('fr', formeAvecNom(admirer, 5)!);
+    final poses = <String>[];
+    await tester.pumpWidget(
+      _appli(
+        DicteeSeanceScreen(
+          dictee: d,
+          activite: ActiviteDictee.mots,
+          items: [item],
+          voix: _Voix(),
+          onSuccess: () {},
+          onFailure: () {},
+          onDecouvert: poses.add,
+          onTerminee: (_) => false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _toucher(tester, find.text('Commencer'));
+    await tester.enterText(find.byKey(champ), item.attendu);
+    await _toucher(tester, find.text('Vérifier'));
+    expect(poses, [item.cle]);
+    expect(MemoireService().memoire.etat(item.cle), isNotNull);
   });
 
   testWidgets('vérification : date du bilan et mots absents des phrases', (

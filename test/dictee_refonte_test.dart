@@ -85,7 +85,6 @@ void main() {
       for (var j = de; j <= a; j++) proposerActivite(nov(j), d, toutVu(d)),
     ];
     const m = ActiviteDictee.mots;
-    const v = ActiviteDictee.verbes;
     const b = ActiviteDictee.bilan;
     const dec = ActiviteDictee.decouvrir;
 
@@ -93,16 +92,16 @@ void main() {
       final d = complete();
       expect(proposerActivite(nov(23), d, {}), dec);
       // mardi … dimanche (veille), puis lundi du bilan et après.
-      expect(semaine(d, 24, 29), [m, v, m, v, m, b]);
+      expect(semaine(d, 24, 29), [m, m, m, m, m, b]);
       expect(semaine(d, 30, 30), [m]);
       expect(proposerActivite(DateTime(2026, 12, 3), d, toutVu(d)), m);
     });
 
     test('feuille ajoutée chaque autre jour : peu de soirs', () {
       DicteeModel a(int j) => complete(ajoutee: '2026-11-$j');
-      expect(semaine(a(24), 25, 29), [m, v, m, v, b]);
-      expect(semaine(a(25), 26, 29), [m, v, m, b]);
-      expect(semaine(a(26), 27, 29), [m, v, b]);
+      expect(semaine(a(24), 25, 29), [m, m, m, m, b]);
+      expect(semaine(a(25), 26, 29), [m, m, m, b]);
+      expect(semaine(a(26), 27, 29), [m, m, b]);
       expect(semaine(a(27), 28, 29), [m, b]);
       for (var j = 23; j <= 29; j++) {
         expect(proposerActivite(nov(j), a(j), {}), dec, reason: 'ajout le $j');
@@ -135,7 +134,7 @@ void main() {
         for (var j = 0; j < 13; j++)
           proposerActivite(DateTime(2026, 11, 24 + j), loin, toutVu(loin)),
       ];
-      expect(soirs.where((x) => x == v).length, 2);
+      expect(soirs.take(12).toSet(), {m});
       expect(soirs.last, b);
     });
   });
@@ -155,7 +154,7 @@ void main() {
         expect(t.lignes.length, 6);
         expect(t.decouvre, cleMot('fr', t.attendu));
       }
-      // Un verbe n'est « découvert » qu'avec son tableau.
+      // Un verbe n'est « découvert » qu'après la lecture de son tableau.
       expect(items.where((i) => i.decouvre.isNotEmpty).length, 24);
       final admirer = tableaux.firstWhere((t) => t.attendu == 'admirer');
       expect(admirer.regulierEr, isTrue);
@@ -175,59 +174,150 @@ void main() {
       );
     });
 
-    test('dictée de mots : une forme par verbe, toujours en phrase', () {
+    test('dictée de mots : 2 formes par verbe, toujours en phrase', () {
       final d = complete();
+      var troisiemes = 0;
       var avecNom = 0;
       for (var g = 0; g < 60; g++) {
         final items = composerSeance(
           ActiviteDictee.mots,
           d,
-          memoire: Memoire(),
+          memoire: Memoire(horloge: () => nov(24)),
           rng: Random(g),
         );
         final formes = items.where((i) => i.type == TypeItem.forme).toList();
-        expect(formes.length, 3);
-        expect(formes.map((i) => i.consigne).toSet().length, 3);
+        expect(formes.length, 6);
+        expect(formes.map((i) => i.cle).toSet().length, 6);
+        for (final c in formes.map((i) => i.consigne).toSet()) {
+          expect(formes.where((i) => i.consigne == c).length, 2);
+        }
         for (final i in formes) {
           expect(i.avant.length + i.apres.length, greaterThan(3));
           expect(clesDictee(d), contains(i.cle));
-          if (i.sujet.isNotEmpty) avecNom++;
+          if (['il', 'ils'].contains(i.pronom)) {
+            troisiemes++;
+            if (i.sujet.isNotEmpty) avecNom++;
+          }
         }
       }
-      expect(avecNom, greaterThan(0));
+      // 3e personnes : bien plus que leur tiers, surtout avec un nom.
+      expect(troisiemes, greaterThan(360 * 0.5));
+      expect(avecNom, greaterThan(troisiemes * 0.6));
     });
 
-    test('verbes : 18 formes, la moitié des 3e personnes avec un nom', () {
+    /// Une dictée de mots le soir [jour] : formes posées, [rater] les ratées.
+    List<FormeVerbe> soir(
+      DicteeModel d,
+      int jour,
+      Memoire m,
+      Set<String> vus,
+      Random r, {
+      Set<String> rater = const {},
+    }) {
+      final formes = formesDuSoir(d, memoire: m, vus: vus, rng: r);
+      for (final f in formes) {
+        final c = cleForme('fr', f.forme);
+        vus.add(c);
+        m.enregistrer(
+          c,
+          rater.contains(c) ? Resultat.rate : Resultat.premierCoup,
+        );
+      }
+      return formes;
+    }
+
+    test('chaque forme passe avant le bilan (3 soirs ou plus)', () {
+      // Ajout du lundi au mercredi : 5, 4 puis 3 soirs de dictée de mots.
+      for (var ajout = 23; ajout <= 25; ajout++) {
+        final d = complete(ajoutee: '2026-11-$ajout');
+        for (var g = 0; g < 80; g++) {
+          var jour = ajout;
+          final m = Memoire(horloge: () => nov(jour));
+          // Des formes déjà connues d'une autre semaine ne comptent pas.
+          for (final f in formesDe(d).take(g % 18)) {
+            m.enregistrer(cleForme('fr', f.forme), Resultat.premierCoup);
+          }
+          final vus = <String>{};
+          final r = Random(g);
+          for (jour = ajout + 1; jour <= 28; jour++) {
+            expect(soir(d, jour, m, vus, r).length, 6);
+          }
+          expect(vus.length, 18, reason: 'ajout le $ajout, graine $g');
+        }
+      }
+    });
+
+    test('moins de 3 soirs : les 3e personnes d\'abord, jamais plus long', () {
+      for (final (ajout, soirs) in [(26, 2), (27, 1)]) {
+        final d = complete(ajoutee: '2026-11-$ajout');
+        for (var g = 0; g < 40; g++) {
+          var jour = ajout;
+          final m = Memoire(horloge: () => nov(jour));
+          final vus = <String>{};
+          final r = Random(g);
+          for (jour = ajout + 1; jour <= 28; jour++) {
+            expect(soir(d, jour, m, vus, r).length, 6);
+          }
+          expect(vus.length, 6 * soirs);
+          for (final f in formesDe(d)) {
+            if (f.personne == 2 || f.personne == 5) {
+              expect(vus, contains(cleForme('fr', f.forme)));
+            }
+          }
+        }
+      }
+    });
+
+    test('forme ratée : revue le soir suivant', () {
       final d = complete();
-      for (var g = 0; g < 20; g++) {
-        final items = composerSeance(
-          ActiviteDictee.verbes,
+      for (var g = 0; g < 80; g++) {
+        var jour = 24;
+        final m = Memoire(horloge: () => nov(jour));
+        final vus = <String>{};
+        final r = Random(g);
+        for (; jour <= 27; jour++) {
+          final avant = formesDuSoir(d, memoire: m, vus: vus, rng: Random(g));
+          final rates = {
+            for (final f in avant.take(2)) cleForme('fr', f.forme),
+          };
+          soir(d, jour, m, vus, Random(g), rater: rates);
+          jour++;
+          final apres = soir(d, jour, m, vus, r);
+          expect(apres.length, 6);
+          expect(apres.map((f) => cleForme('fr', f.forme)), containsAll(rates));
+          jour--;
+        }
+      }
+    });
+
+    test('tout posé : le verbe irrégulier passe un peu plus', () {
+      final d = complete();
+      final vus = {for (final f in formesDe(d)) cleForme('fr', f.forme)};
+      for (var g = 0; g < 40; g++) {
+        final formes = formesDuSoir(
           d,
-          memoire: Memoire(),
+          memoire: Memoire(horloge: () => nov(27)),
+          vus: vus,
           rng: Random(g),
         );
-        expect(items.length, 18);
-        expect(
-          {for (final i in items) i.cle},
-          {for (final f in formesDe(d)) cleForme('fr', f.forme)},
-        );
-        final noms = items.where((i) => i.sujet.isNotEmpty).toList();
-        expect(noms.length, 3);
-        expect(
-          noms.map((i) => i.pronom).toSet().difference({'il', 'ils'}),
-          isEmpty,
-        );
-        expect(noms.map((i) => i.pronom).toSet(), {'il', 'ils'});
+        final n = <String, int>{};
+        for (final f in formes) {
+          n[f.verbe.mot] = (n[f.verbe.mot] ?? 0) + 1;
+        }
+        expect(formes.length, 6);
+        expect(n['pouvoir'], 3);
+        expect([n['admirer'], n['étonner']]..sort(), [1, 2]);
       }
     });
 
     test('ancienne dictée sans phrases à nom : pronoms, sans erreur', () {
-      final d = dicteeSintra();
-      for (final a in [ActiviteDictee.mots, ActiviteDictee.verbes]) {
-        final items = composerSeance(a, d, memoire: Memoire());
-        expect(items, isNotEmpty);
-        expect(items.every((i) => i.sujet.isEmpty), isTrue);
-      }
+      final items = composerSeance(
+        ActiviteDictee.mots,
+        dicteeSintra(),
+        memoire: Memoire(),
+      );
+      expect(items.where((i) => i.type == TypeItem.forme).length, 6);
+      expect(items.every((i) => i.sujet.isEmpty), isTrue);
     });
 
     test('indice après une erreur de terminaison : chercher le sujet', () {

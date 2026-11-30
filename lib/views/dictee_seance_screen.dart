@@ -15,7 +15,7 @@ import '../theme.dart';
 import '../widgets/confetti_couche.dart';
 
 /// Une séance de dictée : découvrir (regarder, cacher, écrire, vérifier),
-/// dictée de mots, verbes ou dictée bilan blanche.
+/// dictée de mots ou dictée bilan blanche.
 class DicteeSeanceScreen extends StatefulWidget {
   final DicteeModel dictee;
   final ActiviteDictee activite;
@@ -25,7 +25,7 @@ class DicteeSeanceScreen extends StatefulWidget {
   final VoidCallback onSuccess;
   final VoidCallback onFailure;
 
-  /// Découverte : un mot (sa clé) vient d'être découvert.
+  /// Un mot vient d'être découvert, ou une forme de verbe posée (sa clé).
   final void Function(String cle) onDecouvert;
 
   /// Toute la liste a été passée, avec [rates] ratés (dictée de mots : les
@@ -79,15 +79,6 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
   /// Ratés qui comptent pour l'étoile.
   int _ratesEtoile = 0;
 
-  /// Tableau du présent : une ligne par personne.
-  final _champsLignes = [
-    for (var i = 0; i < kNbPersonnes; i++) TextEditingController(),
-  ];
-  List<SaisieDictee> _lignes = const [];
-  final Map<int, String> _envoyesLignes = {};
-  final Map<int, String> _fautesLignes = {};
-  final Set<int> _lignesNotees = {};
-
   ItemDictee get _item => _file[_index];
   bool get _tableau => _item.type == TypeItem.tableau;
 
@@ -113,9 +104,6 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
   void dispose() {
     unawaited(widget.voix.arreter());
     _champ.dispose();
-    for (final c in _champsLignes) {
-      c.dispose();
-    }
     _focus.dispose();
     super.dispose();
   }
@@ -138,13 +126,6 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
     _envoye = null;
     _note = false;
     _champ.clear();
-    _lignes = [for (final l in _item.lignes) SaisieDictee(l.attendu)];
-    _envoyesLignes.clear();
-    _fautesLignes.clear();
-    _lignesNotees.clear();
-    for (final c in _champsLignes) {
-      c.clear();
-    }
   }
 
   void _commencer() {
@@ -250,77 +231,10 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
       final res = resultatDecouverte(memoire.memoire.etat(_item.cle), r);
       if (res != null) unawaited(memoire.enregistrer(_item.cle, res));
     } else {
+      // La rotation des verbes retient les formes posées.
+      if (_item.type == TypeItem.forme) widget.onDecouvert(_item.cle);
       unawaited(memoire.enregistrer(_item.cle, resultatMemoire(r)));
     }
-  }
-
-  void _verifierTableau() {
-    var faux = false;
-    var nouveau = false;
-    var reessai = false;
-    for (var i = 0; i < _lignes.length; i++) {
-      final saisie = _lignes[i];
-      if (saisie.phase == PhaseSaisie.termine) continue;
-      final ligne = _item.lignes[i];
-      final texte = saisieForme(ligne, _champsLignes[i].text);
-      final norme = normaliserSaisie(texte).texte;
-      // Ligne inchangée (double appui) : rien n'est compté.
-      if (norme == _envoyesLignes[i]) continue;
-      final evenement = saisie.valider(texte);
-      if (evenement == EvenementSaisie.ignore) continue;
-      nouveau = true;
-      _envoyesLignes[i] = norme;
-      if (evenement == EvenementSaisie.aReessayer) {
-        reessai = true;
-        _fautesLignes[i] = texte;
-      }
-      if (evenement == EvenementSaisie.aRecopier) {
-        _champsLignes[i].clear();
-        _envoyesLignes.remove(i);
-      }
-      if (evenement != EvenementSaisie.juste &&
-          evenement != EvenementSaisie.recopieJuste) {
-        faux = true;
-      }
-      _noterLigne(i);
-    }
-    if (!nouveau) return;
-    if (faux) {
-      SoundService().playError();
-      SoundService().hapticError();
-    } else {
-      SoundService().playSuccess();
-      SoundService().hapticSuccess();
-    }
-    if (reessai) widget.onFailure();
-    if (!_note && _lignes.every((l) => l.reussite != null)) {
-      _note = true;
-      widget.onDecouvert(_item.decouvre);
-      // Une seule récompense pour le tableau entier.
-      if (_lignes.every((l) => l.reussite != ReussiteSaisie.rate)) {
-        widget.onSuccess();
-      }
-    }
-    setState(() {});
-  }
-
-  /// Mémoire d'une forme du tableau, une seule fois.
-  void _noterLigne(int i) {
-    final r = _lignes[i].reussite;
-    if (r == null || !_lignesNotees.add(i)) return;
-    final ligne = _item.lignes[i];
-    switch (r) {
-      case ReussiteSaisie.premierCoup:
-        _premierCoup++;
-      case ReussiteSaisie.deuxiemeEssai:
-        _deuxieme++;
-      case ReussiteSaisie.rate:
-        _rates.add(ligne.reponseEntiere);
-        _ratesEtoile++;
-    }
-    final memoire = MemoireService();
-    final res = resultatDecouverte(memoire.memoire.etat(ligne.cle), r);
-    if (res != null) unawaited(memoire.enregistrer(ligne.cle, res));
   }
 
   void _suivant() {
@@ -463,18 +377,18 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
     final quoi = [
       if (mots > 0) pluriel(mots, 'mot', 'mots'),
       if (formes > 0) pluriel(formes, 'forme de verbe', 'formes de verbes'),
-      if (tableaux > 0)
-        pluriel(tableaux, 'verbe au présent', 'verbes au présent'),
+      if (tableaux > 0) pluriel(tableaux, 'verbe à lire', 'verbes à lire'),
       if (nombre(TypeItem.phrase) > 0)
         pluriel(nombre(TypeItem.phrase), 'phrase', 'phrases'),
     ].join(' et ');
     final consigne = switch (widget.activite) {
-      ActiviteDictee.decouvrir => 'Regarde bien, cache, écris, puis vérifie.',
+      ActiviteDictee.decouvrir =>
+        'Regarde bien, cache, écris, puis vérifie.'
+            '${tableaux > 0 ? ' Les verbes se lisent seulement.' : ''}',
       ActiviteDictee.mots =>
         'Écoute le mot, puis écris-le.'
             '${formes > 0 ? ' Pour un verbe, complète la phrase.' : ''}'
             ' Les mots ratés reviennent à la fin.',
-      ActiviteDictee.verbes => 'Complète la phrase avec le verbe au présent.',
       ActiviteDictee.bilan => 'Écoute la phrase, puis écris-la en entier.',
     };
     final pret = !widget.activite.demandeVoix || (_etatVoix?.peutLire ?? false);
@@ -544,7 +458,6 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
   Widget _surligne(List<Segment> segments, {required bool bonTexte, Key? key}) {
     final taille = switch (_item.type) {
       TypeItem.phrase => 21.0,
-      TypeItem.tableau => 22.0,
       _ => 30.0,
     };
     return Text.rich(
@@ -655,121 +568,46 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
     );
   }
 
+  /// Carte de la règle, les terminaisons en couleur.
   Widget _carteTerminaisons() => _encadre(LaboPalette.encre, [
-    Text(
-      _item.regulierEr
-          ? 'Verbes en -er : ${kTerminaisonsEr.join(', ')}'
-          : '« ${_item.attendu} » : à apprendre par cœur',
+    Text.rich(
+      TextSpan(
+        children: _item.regulierEr
+            ? [
+                const TextSpan(text: 'Verbes en -er : '),
+                for (final (i, t) in kTerminaisonsEr.indexed) ...[
+                  if (i > 0) const TextSpan(text: ', '),
+                  TextSpan(
+                    text: t,
+                    style: const TextStyle(color: LaboPalette.rouge),
+                  ),
+                ],
+              ]
+            : [TextSpan(text: '« ${_item.attendu} » : à apprendre par cœur')],
+      ),
       textAlign: TextAlign.center,
       style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
     ),
   ]);
 
-  List<Widget> _questionTableau(List<Widget> entete) {
-    final titre = Text(
-      'Le verbe « ${_item.attendu} » au présent',
+  /// Découverte d'un verbe : le tableau se lit, rien à écrire.
+  List<Widget> _questionTableau(List<Widget> entete) => [
+    ...entete,
+    Text(
+      'Lis le verbe « ${_item.attendu} » au présent',
       textAlign: TextAlign.center,
       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-    );
-    if (_regarde) {
-      return [
-        ...entete,
-        titre,
-        const SizedBox(height: 12),
-        if (_item.francais) _carteTerminaisons(),
-        for (final l in _item.lignes) _formeColoree(l),
-        const SizedBox(height: 16),
-        _boutonsEcoute(),
-        _bouton('Je le cache et j\'écris', () {
-          setState(() => _regarde = false);
-        }),
-      ];
-    }
-    final fini = _lignes.every((l) => l.phase == PhaseSaisie.termine);
-    return [
-      ...entete,
-      titre,
-      const SizedBox(height: 12),
-      _boutonsEcoute(),
-      for (var i = 0; i < _lignes.length; i++) ..._ligneTableau(i),
-      if (fini)
-        _bouton(
-          _derniere ? 'Voir le résultat' : 'Suivant',
-          _suivant,
-          couleur: Colors.green.shade700,
-        )
-      else ...[
-        _bouton('Vérifier', _verifierTableau),
-        if (_lignes.any((l) => l.phase == PhaseSaisie.essai2)) ...[
-          const SizedBox(height: 8),
-          TextButton(
-            onPressed: () => setState(() => _regarde = true),
-            child: const Text('👀 Regarder encore'),
-          ),
-        ],
-        if (_lignes.any((l) => l.peutPasser)) ...[
-          const SizedBox(height: 8),
-          TextButton(
-            onPressed: () => setState(() {
-              for (final l in _lignes) {
-                l.passer();
-              }
-            }),
-            child: const Text('Continuer, on le reverra'),
-          ),
-        ],
-      ],
-    ];
-  }
-
-  List<Widget> _ligneTableau(int i) {
-    final ligne = _item.lignes[i];
-    final saisie = _lignes[i];
-    final fini = saisie.phase == PhaseSaisie.termine;
-    final correction = saisie.derniere;
-    return [
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 90,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 14),
-              child: Text(
-                '${ligne.pronom}${fini ? ' ✅' : ''}',
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ),
-          Expanded(
-            child: _champSansAide(
-              key: Key('ligne_$i'),
-              controller: _champsLignes[i],
-              taille: 22,
-              lecture: fini,
-              valider: _verifierTableau,
-            ),
-          ),
-        ],
-      ),
-      if (saisie.phase == PhaseSaisie.essai2 && correction != null)
-        _encadre(LaboPalette.warn, [
-          _surligne(correction.saisi, bonTexte: false),
-          Text(
-            '💡 ${ligne.indicePour(_fautesLignes[i] ?? '')}',
-            textAlign: TextAlign.center,
-          ),
-        ]),
-      if (saisie.phase == PhaseSaisie.recopie)
-        _encadre(LaboPalette.good, [
-          const Text('Réécris-le juste :', textAlign: TextAlign.center),
-          _formeColoree(ligne),
-        ]),
-    ];
-  }
+    ),
+    const SizedBox(height: 12),
+    if (_item.francais) _carteTerminaisons(),
+    for (final l in _item.lignes) _formeColoree(l),
+    const SizedBox(height: 16),
+    _boutonsEcoute(),
+    _bouton('J\'ai lu', () {
+      widget.onDecouvert(_item.decouvre);
+      _suivant();
+    }, couleur: Colors.green.shade700),
+  ];
 
   Widget _phraseATrou() => Padding(
     padding: const EdgeInsets.only(bottom: 12),
@@ -790,9 +628,6 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
     final avis = _avisVoix();
     final entete = <Widget>[
       ?avis,
-      if (widget.activite == ActiviteDictee.verbes &&
-          widget.dictee.regle.isNotEmpty)
-        _regle(),
       if (_rattrapage)
         const Padding(
           padding: EdgeInsets.only(bottom: 8),

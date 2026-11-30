@@ -266,7 +266,6 @@ void main() {
       for (final f in formesDe(d).take(9)) {
         m.enregistrer(cleForme('fr', f.forme), Resultat.premierCoup);
       }
-      expect(choisirFormes(d, m).length, 18);
       expect(composerSeance(ActiviteDictee.bilan, d, memoire: m).length, 3);
       final longue = DicteeModel(
         mots: d.mots,
@@ -324,10 +323,10 @@ void main() {
       expect(decomposerForme('étonner').verbe, 'étonner');
       expect(decomposerForme('they are').verbe, 'are');
       for (final i in composerSeance(
-        ActiviteDictee.verbes,
+        ActiviteDictee.mots,
         d,
         memoire: Memoire(),
-      )) {
+      ).where((i) => i.type == TypeItem.forme)) {
         expect(i.aDire.toLowerCase(), contains(i.attendu.toLowerCase()));
       }
     });
@@ -362,7 +361,6 @@ void main() {
       expect(e(ActiviteDictee.decouvrir, 0, true), isTrue);
       expect(e(ActiviteDictee.mots, 0, false), isTrue);
       expect(e(ActiviteDictee.bilan, 1, true), isFalse);
-      expect(e(ActiviteDictee.verbes, 0, true), isFalse);
     });
   });
 

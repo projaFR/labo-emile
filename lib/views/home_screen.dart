@@ -685,6 +685,7 @@ class _HomeScreenState extends State<HomeScreen> {
       activite,
       d,
       memoire: _memoire,
+      vus: _motsVus[titre] ?? const {},
       autres: [
         for (final x in _toutes)
           if (x.lecon.titre != titre) ?x.lecon.dictee,
@@ -724,7 +725,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 _motsVus[titre] ?? const {},
               ).isEmpty,
             );
-            if (etoile) _unlockLessonStar(titre, activite.etoile!);
+            if (etoile) _unlockLessonStar(titre, activite.etoile);
             return etoile;
           },
         ),

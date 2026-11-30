@@ -197,7 +197,7 @@ void main() {
     // Aucun mot découvert : la dictée de mots reste une dictée.
     await tester.tap(find.byKey(const Key('activite_mots')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('24 mots et 3 formes'), findsOneWidget);
+    expect(find.textContaining('24 mots et 6 formes'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('activite_bilan')));
@@ -206,12 +206,8 @@ void main() {
     expect(find.text('Commencer'), findsNothing);
     await tester.tap(find.text('Revenir'));
     await tester.pumpAndSettle();
-    // Les verbes restent faisables sans le son.
-    await tester.tap(find.byKey(const Key('activite_verbes')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Commencer'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('______'), findsOneWidget);
+    // L'ancienne activité « Les verbes » n'existe plus.
+    expect(find.text('Les verbes'), findsNothing);
     expect(voix.lus, isEmpty);
     await _fermer(tester);
   });
