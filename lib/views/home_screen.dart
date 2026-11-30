@@ -24,6 +24,7 @@ import '../services/voix.dart';
 import '../theme.dart';
 import '../widgets/badge_rond.dart';
 import '../widgets/confetti_couche.dart';
+import '../widgets/dialogue_maj.dart';
 import '../widgets/route_rapide.dart';
 import 'aujourdhui_view.dart';
 import 'dictee_edition_view.dart';
@@ -110,6 +111,10 @@ class _HomeScreenState extends State<HomeScreen> {
     QuestionsMasqueesService().charger();
     LaboSyncService().addListener(_surSync);
     unawaited(_demarrerSync());
+    // Android seulement : une nouvelle version est-elle publiée ?
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(controlerMajAuDemarrage(context));
+    });
   }
 
   Future<void> _demarrerSync() async {

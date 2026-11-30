@@ -14,7 +14,9 @@ import '../services/gemini_key_store.dart';
 import '../services/labo_sync_service.dart';
 import '../services/questions_masquees_service.dart';
 import '../services/settings_service.dart';
+import '../services/maj_plateforme.dart';
 import '../widgets/dialogue_cle_gemini.dart';
+import '../widgets/dialogue_maj.dart';
 import '../widgets/dialogue_sync_firebase.dart';
 import 'exercise_view.dart';
 
@@ -69,6 +71,7 @@ class _ParentViewState extends State<ParentView> {
   late int _diamantsAffiches = widget.currentDiamonds;
   String? _cleGemini;
   bool _envoiUsbEnCours = false;
+  bool _rechercheMaj = false;
 
   @override
   void initState() {
@@ -1069,6 +1072,29 @@ class _ParentViewState extends State<ParentView> {
                 ),
               ),
             ),
+            if (majDisponibleIci) ...[
+              const Divider(height: 40),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: OutlinedButton.icon(
+                  key: const Key('rechercher_maj'),
+                  onPressed: _rechercheMaj
+                      ? null
+                      : () async {
+                          setState(() => _rechercheMaj = true);
+                          await rechercherMajMaintenant(context);
+                          if (mounted) setState(() => _rechercheMaj = false);
+                        },
+                  icon: const Icon(Icons.system_update),
+                  label: Text(
+                    _rechercheMaj
+                        ? 'Recherche en cours…'
+                        : 'Rechercher une mise à jour',
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             const Center(
               child: Text(

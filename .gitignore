@@ -47,4 +47,10 @@ app.*.map.json
 
 captures/
 dist/
+
+# Clés de signature : jamais dans le dépôt (il est public).
+key.properties
+*.jks
+*.keystore
+*.p12
 /android/build/

@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Mise à jour de l'appli : ouvrir l'installeur d'Android sur l'APK
+         téléchargé depuis les Releases du Labo (le parent doit l'autoriser). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <application
         android:label="Labo d'Émile"
         android:name="${applicationName}"
@@ -34,6 +37,11 @@
         <provider
             android:name=".PhotoProvider"
             android:authorities="${applicationId}.photoprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+        <provider
+            android:name=".ApkProvider"
+            android:authorities="${applicationId}.apkprovider"
             android:exported="false"
             android:grantUriPermissions="true" />
     </application>

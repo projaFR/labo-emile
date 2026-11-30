@@ -1,10 +1,14 @@
-# 🔬 Labo d'Émile — version 2.0.0
+# 🔬 Labo d'Émile — version 2.0.30
 
 Application éducative Flutter (vraie appli Android `fr.thibaut.laboemile`, et PWA web) pour enfants, conçue pour apprendre en s'amusant grâce à un système de leçons injectées par l'IA.
 
 ---
 
 ## 📱 Fonctionnalités
+
+### Mise à jour sans câble (2.0.30, Android seulement)
+- Au démarrage (une fois par jour au plus, silence sans réseau) et par Espace Parent > « Rechercher une mise à jour », l'appli lit la dernière GitHub Release. Plus récente : question, téléchargement avec progression, vérifications (HTTPS, adresse, taille, empreinte, nom de paquet, version, signature), puis installeur d'Android. Un refus est retenu jusqu'à la version suivante ; le bouton la repropose. Jamais pendant un exercice. Rien sur le web ni sous Windows.
+- Pas-à-pas (clé, secrets, réinstallation unique) : [`doc/MISE_A_JOUR.md`](doc/MISE_A_JOUR.md).
 
 ### Formules de maths (2.0.27)
 - Les textes des leçons peuvent contenir des formules LaTeX entre `$…$` (dessinées par `flutter_math_fork`, Dart pur) ; une formule mal écrite est montrée en texte simple (`4/7`). Dans les puces et les boutons (2.0.28), les racines, accents, encadrés et parenthèses étirées sont aussi écrits en texte ; les fractions restent dessinées. Les textes enregistrés ne sont jamais réécrits.
@@ -179,19 +183,17 @@ flutter run -d web-server --web-port 8080  # Web
 flutter run -d emulator-5554               # Émulateur Android
 ```
 
-### Compiler l'APK Android (version 2.0)
-```bash
-flutter build apk --release
-# APK : build/app/outputs/flutter-apk/app-release.apk
-# (copie conseillée : dist/labo-emile-2.0.0.apk)
-```
-L'appli est signée avec la clé de debug de l'ordinateur (comme Réviser) : toujours compiler sur le **même ordinateur** pour que les mises à jour s'installent par-dessus. Le workflow GitHub « Build APK » est en lancement manuel seulement (sa clé change à chaque fois : inutilisable pour les mises à jour).
+### APK Android : publication (depuis 2.0.30)
+Chaque push sur `master` avec une nouvelle version (`pubspec.yaml` et `lib/version.dart`, numéro après le `+` plus grand) lance `.github/workflows/release-apk.yml` : APK arm64 signé avec la clé du Labo, publié en Release `vX.Y.Z`. Secrets : `LABO_CLE_BASE64`, `LABO_CLE_MOT_DE_PASSE`. Une Release existante n'est jamais écrasée.
 
-### Installer l'APK en USB
-1. Sur le téléphone : Paramètres, À propos, appuyer 7 fois sur « Numéro de build », puis activer « Débogage USB » dans les options pour les développeurs.
-2. Brancher le téléphone, accepter l'autorisation sur l'écran.
-3. `adb install -r dist/labo-emile-2.0.0.apk` (ou copier le fichier sur le téléphone et l'ouvrir pour l'installer).
-4. La 2.0 s'installe **à côté** de l'ancienne appli (identifiant différent) et ne reprend rien toute seule : voir « Sauvegarde ».
+Sur le PC :
+```bash
+flutter build apk --release --target-platform android-arm64
+```
+La clé est lue dans `android/key.properties` (ignoré par Git, écrit par `tool/creer_cle.ps1`). Sans ce fichier, repli sur la clé de debug avec un avertissement : cet APK ne s'installe pas par-dessus celui de GitHub. La version Windows reste à 2.0.4.
+
+### Installer ou mettre à jour sur un téléphone
+Voir [`doc/MISE_A_JOUR.md`](doc/MISE_A_JOUR.md). Passer d'un APK signé « debug » (2.0.29 et avant) à la clé du Labo demande de désinstaller une fois : synchro et sauvegarde d'abord.
 
 ### Version web (PWA)
 ```bash

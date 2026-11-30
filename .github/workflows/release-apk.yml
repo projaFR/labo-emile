@@ -1,0 +1,209 @@
+# APK Android signé avec la clé du Labo, publié en GitHub Release « vX.Y.Z » à
+# chaque nouvelle version (lue dans pubspec.yaml) poussée sur master. L'appli
+# installée vient chercher la dernière Release. Voir doc/MISE_A_JOUR.md.
+#
+# Secrets à créer (Settings > Secrets and variables > Actions) :
+#   LABO_CLE_BASE64        le fichier de clé, codé en base64
+#   LABO_CLE_MOT_DE_PASSE  le mot de passe de la clé
+#
+# Jamais déclenché par une pull request. Les actions sont épinglées par SHA.
+name: Publier l'APK Android
+
+on:
+  push:
+    branches: [ master ]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: publier-apk
+  cancel-in-progress: false
+
+jobs:
+  # Y a-t-il une nouvelle version à publier ?
+  version:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      publier: ${{ steps.lire.outputs.publier }}
+      version: ${{ steps.lire.outputs.version }}
+      numero: ${{ steps.lire.outputs.numero }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: lire
+        name: Lire la version et la comparer aux Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ligne=$(grep -E '^version:' pubspec.yaml | tr -d '\r')
+          if [[ ! "$ligne" =~ ^version:\ ([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)$ ]]; then
+            echo "::error::pubspec.yaml : version attendue sous la forme X.Y.Z+N."
+            exit 1
+          fi
+          version="${BASH_REMATCH[1]}"
+          numero="${BASH_REMATCH[2]}"
+          if ! grep -qF "kVersionAppli = '$version';" lib/version.dart; then
+            echo "::error::lib/version.dart n'indique pas la version $version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "numero=$numero" >> "$GITHUB_OUTPUT"
+
+          # Une erreur de l'API arrête tout : on ne devine pas.
+          publiees=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft | not) | .tag_name')
+          if grep -qxF "v$version" <<< "$publiees"; then
+            echo "La Release v$version existe déjà : rien à publier."
+            echo "publier=non" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -n "$(git tag -l "v$version")" ]; then
+            echo "::error::L'étiquette v$version existe sans Release. Change de version ou supprime l'étiquette."
+            exit 1
+          fi
+
+          # La version et son numéro de construction doivent monter.
+          derniere=$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<< "$publiees" | sort -V | tail -n 1 || true)
+          if [ -n "$derniere" ]; then
+            if [ "$(printf '%s\n%s\n' "$derniere" "v$version" | sort -V | tail -n 1)" != "v$version" ]; then
+              echo "::error::v$version est plus ancienne que la dernière Release $derniere."
+              exit 1
+            fi
+            ancien=$(git show "$derniere:pubspec.yaml" | tr -d '\r' | sed -nE 's/^version: [0-9.]+\+([0-9]+)$/\1/p')
+            if [ -z "$ancien" ] || [ "$numero" -le "$ancien" ]; then
+              echo "::error::Le numéro après le + ($numero) doit dépasser celui de $derniere ($ancien)."
+              exit 1
+            fi
+          fi
+          echo "publier=oui" >> "$GITHUB_OUTPUT"
+
+  # Fabrication et signature (droit de lecture seulement).
+  fabriquer:
+    needs: version
+    if: needs.version.outputs.publier == 'oui'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      NUMERO: ${{ needs.version.outputs.numero }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Vérifier que les secrets existent
+        env:
+          LABO_CLE_BASE64: ${{ secrets.LABO_CLE_BASE64 }}
+          LABO_CLE_MOT_DE_PASSE: ${{ secrets.LABO_CLE_MOT_DE_PASSE }}
+        run: |
+          manque=0
+          for nom in LABO_CLE_BASE64 LABO_CLE_MOT_DE_PASSE; do
+            if [ -z "${!nom}" ]; then
+              echo "::error::Secret $nom absent. Crée-le (voir doc/MISE_A_JOUR.md), puis relance ce workflow."
+              manque=1
+            fi
+          done
+          exit $manque
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: '3.50.1'
+          channel: 'stable'
+      - run: flutter pub get
+
+      - name: Préparer la clé
+        env:
+          LABO_CLE_BASE64: ${{ secrets.LABO_CLE_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if ! printf '%s' "$LABO_CLE_BASE64" | tr -d ' \r\n\t' | base64 -d > "$RUNNER_TEMP/labo.p12"; then
+            echo "::error::LABO_CLE_BASE64 n'est pas un texte base64 valide : recopie-le."
+            exit 1
+          fi
+
+      # Un seul APK arm64, sans --split-per-abi (comme les APK fabriqués sur le
+      # PC) : le versionCode reste le numéro après le « + ».
+      - name: Fabriquer l'APK
+        env:
+          LABO_CLE_CHEMIN: ${{ runner.temp }}/labo.p12
+          LABO_CLE_MOT_DE_PASSE: ${{ secrets.LABO_CLE_MOT_DE_PASSE }}
+        run: flutter build apk --release --target-platform android-arm64
+
+      - name: Vérifier la signature et la version
+        env:
+          LABO_CLE_MOT_DE_PASSE: ${{ secrets.LABO_CLE_MOT_DE_PASSE }}
+        run: |
+          set -euo pipefail
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          outils=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          certificats=$("$outils/apksigner" verify --print-certs "$apk")
+          if grep -qi 'Android Debug' <<< "$certificats"; then
+            echo "::error::APK signé avec une clé de debug : publication refusée."
+            exit 1
+          fi
+          # Une seule signature, quelle que soit la forme des lignes d'apksigner.
+          signe=$(sed -nE 's/^.*certificate SHA-256 digest: ([0-9a-f]+).*$/\1/p' <<< "$certificats" | sort -u)
+          attendu=$(keytool -exportcert -keystore "$RUNNER_TEMP/labo.p12" -alias labo -storepass:env LABO_CLE_MOT_DE_PASSE | sha256sum | cut -d ' ' -f 1)
+          if [ -z "$signe" ] || [ "$signe" != "$attendu" ]; then
+            echo "::error::L'APK n'est pas signé avec la clé du Labo : publication refusée."
+            exit 1
+          fi
+          "$outils/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          if ! grep -qF "package: name='fr.thibaut.laboemile' versionCode='$NUMERO' versionName='$VERSION'" "$RUNNER_TEMP/badging.txt"; then
+            echo "::error::L'APK n'a pas le nom, la version ou le numéro attendus."
+            head -n 1 "$RUNNER_TEMP/badging.txt"
+            exit 1
+          fi
+          mkdir -p sortie
+          cp "$apk" "sortie/labo-emile-$VERSION.apk"
+
+      - name: Effacer la clé
+        if: always()
+        run: rm -f "$RUNNER_TEMP/labo.p12"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: apk
+          path: sortie/labo-emile-${{ needs.version.outputs.version }}.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  # Publication : seul ce travail peut écrire, et il ne voit aucun secret.
+  publier:
+    needs: [ version, fabriquer ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: apk
+      - name: Créer la Release (jamais d'écrasement)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          existantes=$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name')
+          if grep -qxF "v$VERSION" <<< "$existantes"; then
+            echo "::error::Une Release (ou un brouillon) v$VERSION existe déjà : elle n'est pas touchée."
+            exit 1
+          fi
+          gh release create "v$VERSION" "labo-emile-$VERSION.apk" \
+            --target "$GITHUB_SHA" \
+            --title "Labo d'Émile $VERSION" \
+            --notes "Mise à jour Android. Depuis l'appli : Espace Parent, Rechercher une mise à jour." \
+            --latest
