@@ -1,6 +1,7 @@
 // Sans Flutter : dart run tool/verif_maj.dart
 // Mise à jour Android : versions, filtrage des adresses, lecture de la Release,
 // téléchargement (faux serveur) et accord entre pubspec.yaml et version.dart.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -199,6 +200,23 @@ Future<void> main() async {
     serveur([], redirection: 'http://objects.githubusercontent.com/a'),
   );
   await echec('boucle', (url) async => ReponseMaj(302, _url, blocs([])));
+  // « Annuler » pendant que le réseau ne répond plus.
+  for (final (nom, ouvrir) in <(String, OuvrirMaj)>[
+    ('annulé avant la réponse', (url) => Completer<ReponseMaj>().future),
+    (
+      'annulé en plein fichier',
+      (url) async => ReponseMaj(200, null, () async* {
+        yield [1, 2];
+        await Completer<void>().future;
+      }()),
+    ),
+  ]) {
+    var annule = false;
+    Timer(const Duration(milliseconds: 100), () => annule = true);
+    final chrono = Stopwatch()..start();
+    await echec(nom, ouvrir, annule: () => annule);
+    verifier(chrono.elapsed < const Duration(seconds: 2), '$nom : immédiat');
+  }
   dossier.deleteSync(recursive: true);
 
   // La version affichée est celle de pubspec.yaml.

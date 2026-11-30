@@ -262,7 +262,12 @@ class _TelechargementState extends State<_Telechargement> {
     } catch (_) {
       erreur = 'La mise à jour a échoué.';
     }
-    if (mounted) Navigator.pop(context, _annule ? null : erreur);
+    if (!mounted) return;
+    // Sa propre fenêtre, même si une autre (fête de badge) s'est ouverte dessus.
+    final route = ModalRoute.of(context);
+    if (route != null) {
+      Navigator.of(context).removeRoute(route, _annule ? null : erreur);
+    }
   }
 
   @override

@@ -43,16 +43,28 @@ Future<void> telechargerApk(
   }
   final partiel = File('${destination.path}.part');
   IOSink? sortie;
+  StreamIterator<List<int>>? blocs;
   var fini = false;
+  // « Annuler » agit sans attendre le réseau : chaque attente est abandonnée.
+  final arret = Completer<void>();
+  final guet = Timer.periodic(const Duration(milliseconds: 200), (_) {
+    if (!arret.isCompleted && (annule?.call() ?? false)) arret.complete();
+  });
+  Future<T> ouAnnule<T>(Future<T> action) => Future.any([
+    action,
+    arret.future.then<T>(
+      (_) => throw const ErreurMaj('Téléchargement annulé.'),
+    ),
+  ]);
   try {
     await destination.parent.create(recursive: true);
     if (await destination.exists()) await destination.delete();
 
     var url = Uri.parse(info.url);
-    var reponse = await ouvrir(url);
+    var reponse = await ouAnnule(ouvrir(url));
     var sauts = 0;
     while (const {301, 302, 303, 307, 308}.contains(reponse.statut)) {
-      await reponse.corps.drain<void>();
+      await ouAnnule(reponse.corps.drain<void>());
       final suite = reponse.location;
       if (suite == null || ++sauts > kRedirectionsMax) {
         throw const ErreurMaj('Le téléchargement a été trop redirigé.');
@@ -61,7 +73,7 @@ Future<void> telechargerApk(
       if (!redirectionAutorisee(url)) {
         throw const ErreurMaj('Redirection refusée : adresse inconnue.');
       }
-      reponse = await ouvrir(url);
+      reponse = await ouAnnule(ouvrir(url));
     }
     if (reponse.statut != 200) {
       throw ErreurMaj('Téléchargement impossible (${reponse.statut}).');
@@ -69,7 +81,9 @@ Future<void> telechargerApk(
 
     sortie = partiel.openWrite();
     var recu = 0;
-    await for (final bloc in reponse.corps.timeout(attente)) {
+    blocs = StreamIterator(reponse.corps.timeout(attente));
+    while (await ouAnnule(blocs.moveNext())) {
+      final bloc = blocs.current;
       if (annule?.call() ?? false) {
         throw const ErreurMaj('Téléchargement annulé.');
       }
@@ -98,6 +112,9 @@ Future<void> telechargerApk(
       'Le téléchargement a échoué. Vérifie la connexion Internet.',
     );
   } finally {
+    guet.cancel();
+    // Sans attendre : un réseau figé ne doit pas retenir la fermeture.
+    blocs?.cancel().ignore();
     if (!fini) {
       try {
         await sortie?.close();

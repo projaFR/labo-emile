@@ -36,7 +36,8 @@ if (!cleDisponible) {
             "android/key.properties est incomplet ou la clé indiquée est introuvable."
         )
     }
-    logger.warn(
+    // « error » : flutter build lance Gradle avec -q, qui cache les « warn ».
+    logger.error(
         "ATTENTION : clé du Labo absente (android/key.properties). La version release " +
             "sera signée avec la clé de debug : elle ne peut pas mettre à jour l'appli " +
             "installée depuis GitHub. Voir doc/MISE_A_JOUR.md."

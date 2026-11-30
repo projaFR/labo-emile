@@ -34,7 +34,7 @@ N'envoie jamais ce fichier ni `android\key.properties` dans un message, et ne le
 
 Demande l'envoi (push) sur GitHub. Dans l'onglet **Actions**, « Publier l'APK Android » doit finir en vert (environ 10 minutes). La version apparaît alors dans <https://github.com/projaFR/labo-emile/releases>.
 
-En rouge à cause d'un secret : crée-le, puis **Actions**, « Publier l'APK Android », **Run workflow** (branche `master`).
+En rouge à cause d'un secret : crée-le, puis ouvre l'exécution rouge dans **Actions** et clique sur **Re-run all jobs**.
 
 ## D. Passer à la nouvelle clé (une seule fois par téléphone)
 

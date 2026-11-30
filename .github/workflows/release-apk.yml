@@ -12,6 +12,9 @@ name: Publier l'APK Android
 on:
   push:
     branches: [ master ]
+  # La branche par défaut du dépôt est « main » : le bouton « Run workflow »
+  # n'apparaît pas. Pour relancer : ouvrir l'exécution rouge dans Actions puis
+  # « Re-run all jobs ».
   workflow_dispatch:
 
 permissions: {}
@@ -106,7 +109,7 @@ jobs:
           manque=0
           for nom in LABO_CLE_BASE64 LABO_CLE_MOT_DE_PASSE; do
             if [ -z "${!nom}" ]; then
-              echo "::error::Secret $nom absent. Crée-le (voir doc/MISE_A_JOUR.md), puis relance ce workflow."
+              echo "::error::Secret $nom absent. Crée-le (voir doc/MISE_A_JOUR.md), puis ouvre cette exécution dans Actions et clique sur Re-run all jobs."
               manque=1
             fi
           done
