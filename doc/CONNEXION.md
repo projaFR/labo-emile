@@ -9,11 +9,14 @@ Aucune des valeurs ci-dessous ne s'écrit dans le dossier du projet : on les cop
 1. Ouvre <https://console.firebase.google.com> et clique sur le projet (celui de Réviser).
 2. À gauche : **Authentication** (parfois rangé sous « Créer » ou « Sécurité »), onglet **Méthode de connexion** (Sign-in method).
 3. La ligne **Google** doit être « Activé ». Sinon : **Ajouter un fournisseur**, **Google**, **Activer**, **Enregistrer**.
+4. Conseillé : si les lignes **Adresse e-mail/Mot de passe** ou **Anonyme** sont « Activé », désactive-les (clique sur la ligne, éteins **Activer**, **Enregistrer**). Ni le Labo (depuis la 2.0.31) ni Réviser ne s'en servent : les deux se connectent avec Google seulement (vérifié dans leur code), et Cartable utilise un compte de service, qui n'est pas concerné. Un appareil du Labo resté sur l'ancien compte e-mail devra se reconnecter.
 
 ## 2. Publier les règles de protection
 
 1. À gauche : **Firestore Database**, onglet **Règles**.
 2. Par prudence, copie d'abord le texte actuel dans un message à toi-même.
+**Attention :** colle toujours le bloc **complet** de `CONTRAT_SYNC.md`, jamais le fichier `firestore.rules` de Réviser seul. Il ne contient pas les règles du Labo : le publier couperait la synchronisation du Labo.
+
 3. Ouvre [`../CONTRAT_SYNC.md`](../CONTRAT_SYNC.md), section 2. Copie **tout** le bloc (de `rules_version` à la dernière accolade).
 4. Dans la console, efface tout, colle, **Publier**.
 
@@ -32,6 +35,12 @@ Ouvre <https://github.com/projaFR/labo-emile/settings/variables/actions> (ou : l
 Ce sont des **variables**, pas des secrets : ces trois valeurs sont publiques par nature (elles sont dans l'appli) et peuvent apparaître dans les journaux GitHub. Ce qui protège les données, ce sont les règles de l'étape 2.
 
 Ligne **Clé API Web** absente : ajoute d'abord une appli Web au projet, ou vérifie que l'étape 1 est faite.
+
+**Restrictions de la clé API** (page « Identifiants » de la console Google Cloud) :
+
+- Aucune restriction **d'application** (« applications Android » ou « sites web ») : les appels de l'appli seraient refusés (erreur 403).
+- Ne change rien à ses restrictions sans besoin.
+- Si une restriction **d'API** est en place ou ajoutée, garde au moins **Identity Toolkit API**, **Token Service API** et **Cloud Firestore API** (ce sont aussi celles que Réviser utilise, avec le même projet), ainsi que toute autre API déjà cochée dont tu ne connais pas l'usage. Teste ensuite la connexion et la synchronisation du Labo **et** de Réviser.
 
 ## 4. Publier la version, puis lire l'empreinte SHA-1
 
