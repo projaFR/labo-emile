@@ -6,7 +6,9 @@ Les étapes A et B se font **une seule fois**. L'étape A et ses secrets doivent
 
 ## A. Créer la clé de signature (sur le PC)
 
-La clé prouve à Android que la mise à jour vient bien de toi. **Si tu la perds (ou son mot de passe), plus aucune mise à jour n'est possible** : il faudrait désinstaller et recommencer.
+La clé prouve à Android que la mise à jour vient bien de toi. Tu n'as **aucun mot de passe à choisir ni à retenir** : le script le crée et le range à côté de la clé. **Si tu perds ce dossier, plus aucune mise à jour n'est possible** : il faudrait désinstaller et recommencer.
+
+Avant de commencer, ouvre la page des secrets (partie B, étape 1) : le script enchaîne directement.
 
 1. Ouvre PowerShell (menu Démarrer, tape « PowerShell »).
 2. Copie cette ligne, colle-la (clic droit) et appuie sur Entrée :
@@ -16,19 +18,18 @@ La clé prouve à Android que la mise à jour vient bien de toi. **Si tu la perd
    ```
 
    (La partie `-ExecutionPolicy RemoteSigned` autorise ce script du PC, pour cette fois seulement. Aucun réglage de Windows n'est changé.)
-3. Choisis un mot de passe : au moins 10 caractères, sans accent ni espace. Rien ne s'affiche pendant la frappe. Tape-le deux fois.
-4. **Note le mot de passe** tout de suite (gestionnaire de mots de passe, ou papier rangé).
-5. **Copie le fichier** `C:\Users\proja\Cles\labo-emile\labo-emile.p12` hors du PC (clé USB rangée, ou coffre en ligne privé).
+3. **Copie tout le dossier** `C:\Users\proja\Cles\labo-emile` en lieu sûr et privé (clé USB rangée, ou coffre en ligne privé). Il contient la clé (`labo-emile.p12`) et son mot de passe (`mot-de-passe.txt`).
 
-N'envoie jamais ce fichier ni `android\key.properties` dans un message, et ne les mets pas dans le dossier du projet.
+N'envoie ces fichiers ni `android\key.properties` à personne, et ne les mets pas dans le dossier du projet.
 
 ## B. Donner la clé à GitHub (deux « secrets »)
 
 1. Va sur <https://github.com/projaFR/labo-emile/settings/secrets/actions> (ou : le dépôt, puis **Settings**, **Secrets and variables**, **Actions**).
-2. Le script demande « Copier la clé dans le presse-papiers ? » : réponds `o`. (Pas encore fait ? Relance la même commande : la clé existante n'est pas remplacée.)
-3. Sur GitHub : **New repository secret**. Name : `LABO_CLE_BASE64`. Secret : colle (Ctrl+V). **Add secret**.
-4. Encore **New repository secret**. Name : `LABO_CLE_MOT_DE_PASSE`. Secret : tape le mot de passe. **Add secret**.
-5. Reviens dans PowerShell et appuie sur Entrée : le presse-papiers est vidé. Si l'historique du presse-papiers est activé : touches **Windows + V**, puis **Effacer tout**.
+2. Le script a mis la **clé** dans le presse-papiers. **New repository secret**. Name : `LABO_CLE_BASE64`. Secret : colle (Ctrl+V). **Add secret**. Reviens dans PowerShell et appuie sur **Entrée**.
+3. Le script a mis le **mot de passe** dans le presse-papiers. **New repository secret**. Name : `LABO_CLE_MOT_DE_PASSE`. Secret : colle (Ctrl+V). **Add secret**. Reviens dans PowerShell et appuie sur **Entrée**.
+4. Le script vide le presse-papiers (ne ferme pas la fenêtre avant). Si l'historique du presse-papiers est activé : touches **Windows + V**, puis **Effacer tout**.
+
+Raté ou interrompu ? Relance la même commande : la clé et le mot de passe existants sont gardés, jamais remplacés.
 
 ## C. Publier la version
 

@@ -190,7 +190,7 @@ Sur le PC :
 ```bash
 flutter build apk --release --target-platform android-arm64
 ```
-La clé est lue dans `android/key.properties` (ignoré par Git, écrit par `tool/creer_cle.ps1`). Sans ce fichier, repli sur la clé de debug avec un avertissement : cet APK ne s'installe pas par-dessus celui de GitHub. La version Windows reste à 2.0.4.
+La clé est lue dans `android/key.properties` (ignoré par Git, écrit par `tool/creer_cle.ps1`, qui tire aussi le mot de passe et le range avec la clé dans `%USERPROFILE%\Cles\labo-emile` : copier tout ce dossier en lieu sûr et privé). Sans ce fichier, repli sur la clé de debug avec un avertissement : cet APK ne s'installe pas par-dessus celui de GitHub. La version Windows reste à 2.0.4.
 
 ### Installer ou mettre à jour sur un téléphone
 Voir [`doc/MISE_A_JOUR.md`](doc/MISE_A_JOUR.md). Passer d'un APK signé « debug » (2.0.29 et avant) à la clé du Labo demande de désinstaller une fois : synchro et sauvegarde d'abord.
