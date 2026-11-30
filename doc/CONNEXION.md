@@ -34,7 +34,7 @@ Ouvre <https://github.com/projaFR/labo-emile/settings/variables/actions> (ou : l
 
 Ce sont des **variables**, pas des secrets : ces trois valeurs sont publiques par nature (elles sont dans l'appli) et peuvent apparaître dans les journaux GitHub. Ce qui protège les données, ce sont les règles de l'étape 2.
 
-Ligne **Clé API Web** absente : ajoute d'abord une appli Web au projet, ou vérifie que l'étape 1 est faite.
+Si la ligne **Clé API Web** n'existe pas, c'est la même valeur que **« webApiKey »** (ou **« apiKey »**, elle commence par `AIza`) dans le fichier `assets\firebase_config.json` de Réviser, que le parent ouvre lui-même.
 
 **Restrictions de la clé API** (page « Identifiants » de la console Google Cloud) :
 
