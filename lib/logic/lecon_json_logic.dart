@@ -158,6 +158,14 @@ LeconImportee analyserJsonLecon(String rawText) {
     final estOrdre = typePre == 'ordre';
     final estPaires = typePre == 'association' || typePre == 'classement';
 
+    // Dictée : un exercice à classer bancal est écarté, pas toute la leçon.
+    if (dictee != null &&
+        typePre == 'classement' &&
+        (optionsList.length < 2 ||
+            optionsList.length != reponsesMultiples.length)) {
+      continue;
+    }
+
     if (estOrdre) {
       if (reponsesMultiples.length < 2) {
         throw FormatException(

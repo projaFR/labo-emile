@@ -22,6 +22,9 @@ class DicteeHubScreen extends StatefulWidget {
   /// « Modifier la leçon » (protégé par le code parent).
   final VoidCallback? onModifier;
 
+  /// Lance l'exercice à classer sur la règle (montré seulement s'il existe).
+  final Future<void> Function()? classer;
+
   const DicteeHubScreen({
     super.key,
     required this.lecon,
@@ -31,6 +34,7 @@ class DicteeHubScreen extends StatefulWidget {
     required this.lancer,
     this.horloge = DateTime.now,
     this.onModifier,
+    this.classer,
   });
 
   @override
@@ -69,6 +73,11 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
     final total = clesDictee(d).length;
     final pct = (maitriseLecon(memoire, widget.lecon.lecon) * 100).round();
     final code = widget.lecon.lecon.code;
+    final aClasser =
+        widget.classer != null &&
+        widget.lecon.lecon.exercices.any(
+          (e) => e.type == ExerciseType.classement,
+        );
     return Scaffold(
       backgroundColor: LaboPalette.paper,
       appBar: AppBar(
@@ -151,6 +160,26 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                           : const Icon(Icons.chevron_right),
                       onTap: () => _lancer(a),
                     ),
+                  ),
+                ),
+              if (aClasser)
+                Card(
+                  child: ListTile(
+                    key: const Key('activite_classement'),
+                    minVerticalPadding: 14,
+                    leading: const Text('🗂️', style: TextStyle(fontSize: 28)),
+                    title: const Text(
+                      'Classer avec la règle',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: const Text(
+                      'Range les mots dans les bonnes boîtes',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async {
+                      await widget.classer!();
+                      if (mounted) setState(() {});
+                    },
                   ),
                 ),
             ],

@@ -581,7 +581,12 @@ Règles strictes :
    Les parties "astuces", "exercices" et "quiz" s'enchaînent pendant la séance :
    - INTERDIT de réutiliser les mêmes énoncés, les mêmes nombres (en maths), les mêmes phrases ou les mêmes exemples (en français, histoire, sciences…) d'une partie à l'autre.
    - Chaque partie doit travailler les mêmes notions du cours mais avec des exemples, des chiffres, des phrases ou des angles différents.
-4. FEUILLE DE DICTÉE (liste de mots à apprendre) : NE FABRIQUE NI exercices ni quiz. Utilise UNIQUEMENT ce format :
+4. FEUILLE DE DICTÉE (liste de mots à apprendre) : NE FABRIQUE NI astuces ni quiz, et au plus l'exercice à classer décrit plus bas.
+   Les photos peuvent montrer DEUX documents différents, dans n'importe quel ordre. Reconnais chacun :
+   * la LISTE de mots à apprendre, souvent en colonnes (noms, adjectifs, verbes, mots outils) ;
+   * la FICHE de lecture (facultative) : un texte sur un thème et un encadré « À retenir » avec la règle d'orthographe de la classe.
+   Les mots à apprendre viennent UNIQUEMENT de la liste : n'ajoute AUCUN mot pris dans le texte ou dans l'encadré de la fiche.
+   Utilise UNIQUEMENT ce format :
    {"matiere": "Français", "titre": "...", "code": "...", "astuces": [], "exercices": [], "quiz": [],
     "dictee": {"langue": "fr", "regle": "...", "phrases": ["...", "..."],
       "mots": [
@@ -593,14 +598,17 @@ Règles strictes :
       ]}}
    - "matiere" : "Français", ou "Anglais" avec "langue": "en" pour une liste de mots anglais.
    - "titre" : le titre de la feuille (avec le code au début s'il y en a un).
-   - "regle" : la règle de la semaine, en une ou deux phrases simples (celle de la feuille, sinon celle que le titre annonce).
-   - "mots" : TOUS les mots de la feuille, dans l'ordre, sans en oublier ni en ajouter. Lis chaque colonne.
+   - "regle" : s'il y a un encadré « À retenir », recopie TOUT son contenu fidèlement, mot pour mot, avec tous ses exemples, sans résumer ni couper (un retour à la ligne entre deux points ; les sons restent entre crochets, comme [k]). Sans cet encadré : la règle de la semaine, en une ou deux phrases simples (celle de la feuille, sinon celle que le titre annonce).
+   - "mots" : TOUS les mots de la liste, dans l'ordre, sans en oublier ni en ajouter. Lis chaque colonne.
      * "mot" : recopié EXACTEMENT comme sur la feuille, AVEC son déterminant (ex : "des gens", "leurs grottes"), accents et apostrophes compris.
      * "categorie" : "nom", "adjectif", "verbe" ou "mot outil", selon la colonne de la feuille.
      * "contexte" : une phrase de moins de 10 mots qui contient le mot et lève toute ambiguïté (homophones comme contes/comptes).
+     * Dans la colonne des verbes, une forme déjà conjuguée ou une expression figée (ex : "il était") se recopie telle quelle, "categorie": "verbe", SANS "formes", "phrasesFormes" ni "phrasesNoms" : ne la conjugue pas et ne la remplace pas par son infinitif.
      * verbes seulement : "formes" = présent aux 6 personnes avec le pronom (je, tu, il, nous, vous, ils), et "phrasesFormes" = 6 phrases très courtes, dans le même ordre, chacune contenant exactement la forme (pronom suivi du verbe).
      * verbes seulement, en plus : "phrasesNoms" = 2 phrases très courtes dont le sujet est un NOM (jamais un pronom) : la première au singulier (verbe conjugué comme avec "il"), la seconde au pluriel (verbe conjugué comme avec "ils"). La phrase COMMENCE par le sujet, suivi immédiatement du verbe. Réutilise des noms de la feuille. "pronom" : le pronom qui remplace ce sujet ("il", "elle", "ils" ou "elles").
    - "phrases" : la dictée bilan blanche. Des phrases courtes de CE2 (12 mots au plus), autant que nécessaire (environ 5 à 8), qui emploient TOUS les mots de la liste, chacun au moins une fois, sans en oublier un seul (noms et adjectifs peuvent s'accorder ; verbes conjugués au présent). Emploie chaque verbe de la liste, et au moins une phrase a un NOM au pluriel pour sujet d'un verbe. Vérifie mot par mot avant de répondre.
+   - Avec une fiche de lecture : les "phrases", les "contexte" et les phrases des verbes s'inspirent du sujet de son texte (sans le recopier), mais n'emploient que des mots de la liste et des mots très simples de CE2 (aucun mot difficile pris dans le texte). Les "phrases" couvrent toujours tous les mots de la liste.
+   - "exercices" : SEULEMENT si la règle permet de ranger des mots de la liste selon leur écriture ou leur son (ex : "ç fait [s]", "c fait [s]", "qu fait [k]", "c fait [k]"), mets UN exercice : {"type": "classement", "question": "Range les mots selon la règle de la semaine.", "consigne": "Touche un mot, puis sa boîte.", "options": ["une cité", "un maçon"], "reponsesMultiples": ["c fait [s]", "ç fait [s]"], "astuceErreur": "..."}. "options" : uniquement des mots de la liste, recopiés exactement ; "reponsesMultiples" : la boîte de chacun, dans le même ordre (2 à 4 boîtes). Un mot qui irait dans plusieurs boîtes, ou dans aucune clairement, n'est PAS mis. Si la règle ne s'y prête pas : "exercices": [].
    - Orthographe irréprochable : l'enfant apprendra exactement ce que tu écris.
 ''';
 
@@ -635,8 +643,10 @@ Future<LeconImportee> genererLeconDepuisPhotos({
   try {
     final precision = commentaireParent.trim();
     final demande = feuilleDictee
-        ? 'Ces photos sont la feuille de DICTÉE de la semaine : renvoie le '
-              'JSON au format dictée (champ "dictee").'
+        ? 'Ces photos sont la feuille de DICTÉE de la semaine (la liste de '
+              'mots à apprendre et, parfois, la fiche de lecture avec son '
+              'encadré « À retenir ») : renvoie le JSON au format dictée '
+              '(champ "dictee").'
         : 'Crée la leçon complète au format JSON à partir de ces photos.';
     final consigne = precision.isEmpty
         ? demande

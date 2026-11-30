@@ -199,6 +199,45 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
     text: widget.initiale.lecon.succes,
   );
   final List<Object> _aLiberer = [];
+
+  late final List<ExerciseModel> _classements = [
+    for (final e in widget.initiale.lecon.exercices)
+      if (e.type == ExerciseType.classement) e,
+  ];
+
+  /// Exercice « classer » sur la règle : présent, et boîtes choisies par le
+  /// parent (« » : mot non classé). Sans choix, la règle sur c, ç et qu classe.
+  late bool _classer = _classements.isNotEmpty;
+  final Map<_Brouillon, String> _choix = {};
+  late final String _classementDepart;
+
+  String? _boiteAuto(_Brouillon b) =>
+      categorieSelonRegle(_regle.text, _langue, b.mot.text);
+
+  String _boite(_Brouillon b) => _choix[b] ?? _boiteAuto(b) ?? '';
+
+  List<(String, String)> _rangement() => [
+    for (final b in _mots)
+      if (b.mot.text.trim().isNotEmpty) (b.mot.text.trim(), _boite(b)),
+  ];
+
+  String _signatureClassement() => _classer
+      ? [for (final (m, boite) in _rangement()) '$m\u0002$boite'].join('\u0001')
+      : '';
+
+  /// Les exercices à enregistrer : inchangés si le parent n'a rien touché au
+  /// classement.
+  List<ExerciseModel> _exercices() {
+    final avant = widget.initiale.lecon.exercices;
+    if (_signatureClassement() == _classementDepart) return avant;
+    return [
+      for (final e in avant)
+        if (e.type != ExerciseType.classement) e,
+      if (_classer)
+        ...exercicesRegle(_rangement(), modele: _classements.firstOrNull),
+    ];
+  }
+
   String? _erreur;
   late final String _signatureDepart;
 
@@ -236,6 +275,7 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
     _langue,
     _dateBilan,
     for (final b in _mots) ...[b.categorie, for (final c in b.tous) c.text],
+    _signatureClassement(),
     '|',
     for (final c in _phrases) c.text,
   ].join('\u0001');
@@ -243,6 +283,14 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
   @override
   void initState() {
     super.initState();
+    if (_classer) {
+      final lus = classementDe(_classements);
+      for (final b in _mots) {
+        final boite = lus[noyauMot(b.mot.text)] ?? '';
+        if (boite != (_boiteAuto(b) ?? '')) _choix[b] = boite;
+      }
+    }
+    _classementDepart = _signatureClassement();
     _signatureDepart = _signature();
   }
 
@@ -308,6 +356,7 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
       titre: titre,
       code: _code.text,
       dictee: dictee,
+      exercices: _exercices(),
     );
     if (!widget.complet) {
       Navigator.pop(context, LeconImportee(matiere, lecon));
@@ -420,6 +469,8 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
                 title: Text(
                   b.formes.every((c) => c.text.trim().isNotEmpty)
                       ? 'Présent : 6 formes et leurs phrases (à vérifier)'
+                      : formeFigee(b.mot.text, _langue)
+                      ? 'Forme figée : apprise telle quelle, sans tableau'
                       : '⚠️ Formes du présent manquantes',
                   style: const TextStyle(fontSize: 14),
                 ),
@@ -540,6 +591,80 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
     },
   );
 
+  /// L'exercice « classer » sur la règle, que le parent voit et corrige.
+  Widget _blocClassement() => ListenableBuilder(
+    listenable: Listenable.merge([_regle, for (final b in _mots) b.mot]),
+    builder: (_, _) {
+      final sons = sonsDeLaRegle(_regle.text, _langue);
+      if (!_classer) {
+        if (sons == null || exercicesRegle(_rangement()).isEmpty) {
+          return const SizedBox.shrink();
+        }
+        return Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: OutlinedButton.icon(
+            key: const Key('creer_classement'),
+            onPressed: () => setState(() => _classer = true),
+            icon: const Icon(Icons.category),
+            label: const Text('Ajouter l\'exercice « classer » sur la règle'),
+          ),
+        );
+      }
+      final boites = <String>{
+        ...?sons,
+        ...classementDe(_classements).values,
+        ..._choix.values,
+      }..remove('');
+      final series = exercicesRegle(_rangement()).length;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 20),
+          const Text(
+            'Exercice sur la règle : classer les mots',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+          ),
+          Text(
+            series == 0
+                ? '⚠️ Il faut des mots dans au moins 2 boîtes : pas '
+                      'd\'exercice.'
+                : '$series série${series > 1 ? 's' : ''}. Un mot « pas classé » '
+                      'n\'est pas demandé.',
+          ),
+          for (final (i, b) in _mots.indexed)
+            if (b.mot.text.trim().isNotEmpty)
+              Row(
+                children: [
+                  Expanded(child: Text(b.mot.text.trim())),
+                  const SizedBox(width: 8),
+                  DropdownButton<String>(
+                    key: Key('boite_$i'),
+                    value: boites.contains(_boite(b)) ? _boite(b) : '',
+                    items: [
+                      const DropdownMenuItem(
+                        value: '',
+                        child: Text('pas classé'),
+                      ),
+                      for (final x in boites)
+                        DropdownMenuItem(value: x, child: Text(x)),
+                    ],
+                    onChanged: (v) => setState(() => _choix[b] = v ?? ''),
+                  ),
+                ],
+              ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              key: const Key('retirer_classement'),
+              onPressed: () => setState(() => _classer = false),
+              child: const Text('Retirer cet exercice'),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -594,7 +719,7 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
                     onChanged: (v) => setState(() => _langue = v ?? _langue),
                   ),
                   const SizedBox(height: 8),
-                  _champ(_regle, 'Règle de la semaine', lignes: 4),
+                  _champ(_regle, 'Règle de la semaine', lignes: 20),
                   _choixDate(),
                   const SizedBox(height: 8),
                   Text(
@@ -612,6 +737,7 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
                     icon: const Icon(Icons.add),
                     label: const Text('Ajouter un mot'),
                   ),
+                  _blocClassement(),
                   const SizedBox(height: 20),
                   const Text(
                     'Phrases de la dictée bilan blanche (tous les mots)',

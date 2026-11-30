@@ -13,10 +13,12 @@ import '../models/lesson_model.dart';
 import 'accueil_logic.dart';
 import 'correction_logic.dart';
 import 'dictee_calendrier.dart';
+import 'dictee_regle.dart';
 import 'memoire.dart';
 
 export 'dictee_calendrier.dart';
 export 'dictee_couverture.dart';
+export 'dictee_regle.dart';
 
 /// Mots des semaines passées glissés au plus dans une dictée de mots.
 const int kMaxAnciensMots = 3;
@@ -234,10 +236,15 @@ const int kFormesParVerbe = 2;
 
 bool _troisieme(FormeVerbe f) => f.personne == 2 || f.personne == 5;
 
-/// Ordre au hasard où les 3e personnes passent le plus souvent devant.
-List<FormeVerbe> _tirage(Iterable<FormeVerbe> formes, Random r) {
+/// Ordre au hasard où les 3e personnes, et les formes où la règle de la semaine
+/// compte ([enValeur]), passent le plus souvent devant.
+List<FormeVerbe> _tirage(
+  Iterable<FormeVerbe> formes,
+  Random r,
+  bool Function(FormeVerbe) enValeur,
+) {
   final reste = [...formes];
-  int poids(FormeVerbe f) => _troisieme(f) ? 4 : 1;
+  int poids(FormeVerbe f) => _troisieme(f) || enValeur(f) ? 4 : 1;
   final res = <FormeVerbe>[];
   while (reste.isNotEmpty) {
     var n = r.nextInt(reste.fold(0, (s, f) => s + poids(f)));
@@ -257,6 +264,10 @@ List<FormeVerbe> _tirage(Iterable<FormeVerbe> formes, Random r) {
 ///
 /// S'il reste trop peu de soirs avant la veille du bilan pour tout poser, les
 /// 3e personnes passent d'abord : le nombre de phrases n'augmente jamais.
+///
+/// Les formes où la règle de la semaine compte (« nous menaçons ») sont
+/// favorisées : la première pas encore posée prend une des places du soir (après
+/// les 3e personnes quand les soirs manquent).
 List<FormeVerbe> formesDuSoir(
   DicteeModel d, {
   required Memoire memoire,
@@ -268,6 +279,7 @@ List<FormeVerbe> formesDuSoir(
   // Soirs de dictée de mots restants, celui-ci compris.
   final soirs = bilan == null ? 0 : ecartJours(memoire.horloge(), bilan) - 1;
   String cle(FormeVerbe f) => cleForme(d.langue, f.forme);
+  bool regle(FormeVerbe f) => regleCompte(d.regle, d.langue, f.forme);
   bool ratee(FormeVerbe f) {
     final e = memoire.etat(cle(f));
     return e != null && e.boite == 1 && e.ratees > 0 && memoire.estDue(cle(f));
@@ -309,7 +321,7 @@ List<FormeVerbe> formesDuSoir(
   final res = <FormeVerbe>[];
   final cles = <String>{};
   for (final e in choix.entries) {
-    final ordre = _tirage(e.value, r);
+    final ordre = _tirage(e.value, r, regle);
     var nouvelles = [
       for (final f in ordre)
         if (!vus.contains(cle(f))) f,
@@ -317,8 +329,12 @@ List<FormeVerbe> formesDuSoir(
     if (soirs > 0 && nouvelles.length > soirs * kFormesParVerbe) {
       nouvelles = [
         ...nouvelles.where(_troisieme),
-        ...nouvelles.where((f) => !_troisieme(f)),
+        ...nouvelles.where((f) => !_troisieme(f) && regle(f)),
+        ...nouvelles.where((f) => !_troisieme(f) && !regle(f)),
       ];
+    } else {
+      final i = nouvelles.indexWhere(regle);
+      if (i > 0) nouvelles.insert(0, nouvelles.removeAt(i));
     }
     var reste = quotas[e.key]!;
     for (final f in [...ordre.where(ratee), ...nouvelles, ...ordre]) {

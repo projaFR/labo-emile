@@ -34,6 +34,10 @@ class ExerciseView extends StatefulWidget {
   /// attribuer de diamants, d'étoiles ni modifier la mémoire d'Émile.
   final bool modeTestParent;
 
+  /// Tous les exercices de la leçon, sans tirage ni liste « déjà vus » (dictée :
+  /// `seance_vus_*` y retient les mots découverts, à ne pas écraser).
+  final bool horsSeance;
+
   const ExerciseView({
     super.key,
     required this.lesson,
@@ -43,6 +47,7 @@ class ExerciseView extends StatefulWidget {
     this.surFin,
     this.surResultat,
     this.modeTestParent = false,
+    this.horsSeance = false,
   });
 
   @override
@@ -126,10 +131,23 @@ class _ExerciseViewState extends State<ExerciseView> {
   /// vus lors des séances précédentes de cette leçon).
   Future<void> _startSession() async {
     final lesson = widget.lesson;
-    if (widget.surFin != null || widget.modeTestParent) {
+    if (widget.surFin != null ||
+        widget.modeTestParent ||
+        widget.horsSeance) {
       // Révision du jour ou test parent : on ne touche pas aux séances (seance_vus_*).
       // (Appelé depuis initState ou didUpdateWidget : pas de setState.)
-      _sessionIndices = List<int>.generate(lesson.exercices.length, (i) => i);
+      _sessionIndices = [
+        for (var i = 0; i < lesson.exercices.length; i++)
+          if (!widget.horsSeance ||
+              !QuestionsMasqueesService().estMasquee(
+                cleQuestion(
+                  lesson.titre,
+                  TypeQuestion.exercice,
+                  lesson.exercices[i].question,
+                ),
+              ))
+            i,
+      ];
       _vus = {};
       _currentIndex = 0;
       _failedFinal = 0;
@@ -518,7 +536,7 @@ class _ExerciseViewState extends State<ExerciseView> {
       } else {
         // Fin de séance : on retient les exercices vus, et l'étoile est
         // donnée si tout est juste (au besoin au 2e essai), sauf en test parent.
-        if (!widget.modeTestParent) {
+        if (!widget.modeTestParent && !widget.horsSeance) {
           _saveSeen();
         }
         final etoile = etoileExercices(_failedFinal);
@@ -816,7 +834,12 @@ class _ExerciseViewState extends State<ExerciseView> {
               ),
               const SizedBox(height: 16),
               ElevatedButton(
-                onPressed: _startSession,
+                // Hors séance, le tirage est immédiat : il faut redessiner.
+                onPressed: widget.horsSeance
+                    ? () => setState(() {
+                        _startSession();
+                      })
+                    : _startSession,
                 child: Text(
                   _hasRemaining
                       ? 'Séance suivante (nouveaux exercices)'

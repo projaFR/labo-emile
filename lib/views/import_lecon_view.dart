@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
+import '../logic/dictee_regle.dart';
 import '../logic/lecon_json_logic.dart';
 import '../logic/texte_maths.dart';
 import '../logic/trophees_logic.dart';
@@ -344,6 +345,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
     }
     lecon = lecon.copyWith(titre: widget.titreForce, niveau: niv);
     if (lecon.estDictee) {
+      lecon = preparerDicteeImportee(lecon);
       final res = await Navigator.of(context).push<LeconImportee>(
         MaterialPageRoute(
           builder: (_) => DicteeEditionView(
@@ -559,6 +561,18 @@ class _ImportLeconViewState extends State<ImportLeconView> {
               : (v) => setState(() => _feuilleDictee = v),
           title: const Text('📝 C\'est la feuille de dictée de la semaine'),
         ),
+        if (_feuilleDictee)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Photographie la liste ET la fiche (3 photos au maximum).',
+              key: Key('rappel_photos_dictee'),
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                color: LaboPalette.encre,
+              ),
+            ),
+          ),
         SizedBox(
           height: 50,
           child: ElevatedButton.icon(

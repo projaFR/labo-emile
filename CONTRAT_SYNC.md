@@ -36,7 +36,7 @@ Tous les ajouts sont **facultatifs** : une leçon sans eux s'importe et fonction
 |---|---|---|
 | `niveau` | 2.0.19 | Niveau scolaire (ex. `CM1`). Absent = `CE2`. |
 | `code` | 2.0.20 | Code de la fiche (ex. `Num4`, `G6`). |
-| `dictee` | 2.0.20 | Présent = dictée de la semaine (`astuces`, `exercices`, `quiz` sont alors des listes vides). |
+| `dictee` | 2.0.20 | Présent = dictée de la semaine (`astuces` et `quiz` sont alors des listes vides ; `exercices` aussi, sauf l'exercice à classer sur la règle, 2.0.29). |
 
 Objet `dictee` :
 
@@ -63,6 +63,12 @@ Objet `dictee` :
 - `phrases` : phrases de la dictée bilan blanche, sans limite de nombre ; depuis 2.0.26, elles doivent employer tous les mots (environ 5 à 8). `ajoutee` : la dictée la plus récente est « la dictée de la semaine ».
 - `dateBilan` (facultatif, 2.0.26) : jour `AAAA-MM-JJ` de la dictée bilan à l'école. Absent ou invalide = le lundi qui suit `ajoutee` ; sans `ajoutee`, pas de calendrier.
 - `phrasesNoms` (facultatif, verbes, 2.0.26) : phrases à sujet nom, 3e personne du singulier et du pluriel. La phrase commence par le sujet, suivi de la forme de `formes[2]` ou `formes[5]` (c'est ce qui donne la personne). `pronom` (facultatif) sert à l'indice. Un simple texte est accepté à la place de l'objet. Absent = phrases à pronom seulement.
+
+### Exercice sur la règle (dictées, 2.0.29)
+
+Aucun champ nouveau : `exercices` contient des exercices ordinaires `"type": "classement"` (`options` = mots de la liste, `reponsesMultiples` = boîte de chacun), en séries d'au plus 8 mots. Ils voyagent dans `jsonDictee` ; leur mémoire suit la règle des exercices (titre + question). `regle` peut tenir sur plusieurs lignes, sans limite de longueur. Une dictée sans exercice reste valable.
+
+Appli 2.0.28 : elle garde ces exercices (modification et synchro comprises) mais ne les montre pas sur la page de la dictée ; ils apparaissent dans le test des exercices de l'Espace Parent et peuvent venir en révision.
 
 ### Mémoire des mots (dans `memoireJson`, format inchangé)
 

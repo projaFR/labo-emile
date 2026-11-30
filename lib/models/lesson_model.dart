@@ -45,6 +45,7 @@ class LessonModel {
     String? niveau,
     String? code,
     DicteeModel? dictee,
+    List<ExerciseModel>? exercices,
   }) => LessonModel(
     titre: titre ?? this.titre,
     niveau: niveau ?? this.niveau,
@@ -52,7 +53,7 @@ class LessonModel {
     code: code == null ? this.code : _texteOuNull(code),
     dictee: dictee ?? this.dictee,
     astuces: astuces,
-    exercices: exercices,
+    exercices: exercices ?? this.exercices,
     quiz: quiz,
   );
 

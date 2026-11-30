@@ -29,6 +29,7 @@ import 'aujourdhui_view.dart';
 import 'dictee_edition_view.dart';
 import 'dictee_hub_screen.dart';
 import 'dictee_seance_screen.dart';
+import 'exercise_view.dart';
 import 'edition_lecon_view.dart';
 import 'import_lecon_view.dart';
 import 'lecon_hub_screen.dart';
@@ -615,6 +616,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         memoire: () => _memoire,
                         vus: () => _motsVus[r.lecon.titre] ?? const {},
                         lancer: (a) => _lancerDictee(r, a),
+                        classer: () => _lancerClassement(r),
                         horloge: widget.horloge,
                       )
                     : LeconHubScreen(
@@ -728,6 +730,32 @@ class _HomeScreenState extends State<HomeScreen> {
             if (etoile) _unlockLessonStar(titre, activite.etoile);
             return etoile;
           },
+        ),
+      ),
+    );
+    _navParcours = false;
+    if (mounted) setState(() {});
+  }
+
+  /// L'exercice à classer sur la règle de la semaine (sans étoile).
+  Future<void> _lancerClassement(LeconRef r) async {
+    final exercices = [
+      for (final e in r.lecon.exercices)
+        if (e.type == ExerciseType.classement) e,
+    ];
+    if (exercices.isEmpty || _navParcours) return;
+    _navParcours = true;
+    await Navigator.of(context).push(
+      RouteRapide(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Classer avec la règle')),
+          body: ExerciseView(
+            lesson: r.lecon.copyWith(exercices: exercices),
+            horsSeance: true,
+            onSuccess: () => _handleSuccess(1),
+            onFailure: _handleFailure,
+            onPerfectScore: () {},
+          ),
         ),
       ),
     );
