@@ -84,6 +84,12 @@ class AttenteGemini extends StatelessWidget {
             style: petit,
           ),
         const SizedBox(height: 4),
+        if (controle.motsAPlacer > 0)
+          Text(
+            'Il complète les phrases (mots à placer : '
+            '${controle.motsAPlacer}).',
+            style: petit,
+          ),
         Text(
           'Préparer la ${dictee ? 'dictée' : 'leçon'} peut prendre plusieurs '
           'minutes (5 au plus par modèle, 8 au total). Garde cet écran ouvert '

@@ -247,14 +247,10 @@ void main() {
       // Supprimer une question et donner son texte à une autre.
       final avant = _lecon();
       expect(
-        () => validerModification(
-          _json(_lecon(astuces: ['Le hibou'])),
-          avant,
-          {
-            ..._memesRangs(avant),
-            TypeQuestion.astuce: [1],
-          },
-        ),
+        () => validerModification(_json(_lecon(astuces: ['Le hibou'])), avant, {
+          ..._memesRangs(avant),
+          TypeQuestion.astuce: [1],
+        }),
         throwsA(
           isA<FormatException>().having(
             (e) => e.message,
@@ -314,10 +310,7 @@ void main() {
     });
 
     test('ancienne clé encore portée : rien ne bouge', () {
-      final p = _prog(
-        memoire: {_cle('Le hibou'): 3},
-        corrections: corrections,
-      );
+      final p = _prog(memoire: {_cle('Le hibou'): 3}, corrections: corrections);
       final res = fusionnerProgression(p, p, lecons: [_lecon()]);
       expect(_lue(res.fusionnee).etats.keys, [_cle('Le hibou')]);
     });
@@ -415,9 +408,7 @@ void main() {
 
     test('la sauvegarde garde les corrections', () {
       final s = validerSauvegarde(
-        construireSauvegarde({
-          kCleCorrections: ecrireCorrections(corrections),
-        }),
+        construireSauvegarde({kCleCorrections: ecrireCorrections(corrections)}),
       );
       expect(lireCorrections(s.valeurs[kCleCorrections] as String).keys, [
         _cle('Le hibou'),
@@ -609,6 +600,7 @@ void main() {
         '🏰 Château',
       );
       await _toucher(tester, find.byKey(const Key('enregistrer_dictee')));
+      await _toucher(tester, find.byKey(const Key('enregistrer_incomplet')));
       await _fin(tester);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('custom_lessons'), contains('🏰 Château'));

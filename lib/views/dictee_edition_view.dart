@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 import '../logic/dictee_logic.dart';
 import '../logic/edition_logic.dart';
 import '../logic/lecon_json_logic.dart';
 import '../logic/memoire.dart';
 import '../models/lesson_model.dart';
+import '../services/gemini_key_store.dart';
+import '../services/gemini_lecon_service.dart';
+import '../services/gemini_quota_store.dart';
 import '../theme.dart';
 
 /// Demande confirmation avant d'écraser une leçon de même titre.
@@ -167,12 +171,16 @@ class DicteeEditionView extends StatefulWidget {
   /// confirmation seulement s'il y a des changements.
   final bool complet;
 
+  /// Fabrique du client réseau pour Gemini (faux client dans les tests).
+  final http.Client Function()? nouveauClient;
+
   const DicteeEditionView({
     super.key,
     required this.initiale,
     this.titresExistants = const {},
     this.titresInterdits = const {},
     this.complet = false,
+    this.nouveauClient,
   });
 
   @override
@@ -239,6 +247,11 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
   }
 
   String? _erreur;
+
+  /// Clé Gemini de l'appareil (`null` : pas de bouton de complément).
+  String? _cle;
+  ControleGemini? _completion;
+  String? _erreurCompletion;
   late final String _signatureDepart;
 
   /// Jour d'ajout de la feuille (aujourd'hui pour une nouvelle).
@@ -292,10 +305,90 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
     }
     _classementDepart = _signatureClassement();
     _signatureDepart = _signature();
+    lireCleGemini().then((cle) {
+      if (mounted) setState(() => _cle = cle);
+    });
+  }
+
+  /// Demande à Gemini des phrases pour les mots absents ; la saisie reste.
+  Future<void> _completer() async {
+    final cle = _cle;
+    if (cle == null || _completion != null) return;
+    final controle = ControleGemini();
+    setState(() {
+      _completion = controle;
+      _erreurCompletion = null;
+    });
+    final client = (widget.nouveauClient ?? http.Client.new)();
+    try {
+      var appels = 0;
+      var jetons = 0;
+      final suite = await completerPhrasesDictee(
+        apiKey: cle,
+        dictee: _saisie(),
+        modelePrefere: await lireModeleGeminiPrefere(),
+        modelesEnQuota: await lireModelesGeminiEnQuota(),
+        client: client,
+        controle: controle,
+        surUtilisation: (n) {
+          appels++;
+          jetons += n;
+        },
+      );
+      await GeminiQuotaStore.enregistrerCompletion(
+        appelsRecus: appels,
+        jetons: jetons,
+        echec: suite.appelEchoue ? suite.erreur!.message : null,
+      );
+      if (!mounted) return;
+      setState(() {
+        // La saisie a pu changer pendant l'attente : on trie de nouveau.
+        for (final p in phrasesUtiles(_saisie(), suite.ajoutees)) {
+          _phrases.add(TextEditingController(text: p));
+        }
+        _erreurCompletion =
+            suite.erreur?.message.split('\n').first ??
+            (motsNonCouverts(_saisie()).isEmpty
+                ? null
+                : 'Il reste des mots à placer.');
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _erreurCompletion = 'Impossible de compléter les phrases.',
+        );
+      }
+    } finally {
+      client.close();
+      if (mounted) setState(() => _completion = null);
+    }
+  }
+
+  Future<bool> _confirmerMotsManquants(int nombre) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Enregistrer quand même ?'),
+        content: Text('Mots absents des phrases : $nombre.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('RETOUR'),
+          ),
+          TextButton(
+            key: const Key('enregistrer_incomplet'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('ENREGISTRER'),
+          ),
+        ],
+      ),
+    );
+    return ok ?? false;
   }
 
   @override
   void dispose() {
+    _completion?.annuler();
     for (final c in [
       _titre,
       _code,
@@ -336,6 +429,11 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
     if (erreur != null) {
       setState(() => _erreur = erreur);
       return;
+    }
+    final manquants = motsNonCouverts(dictee).length;
+    if (manquants > 0) {
+      if (!await _confirmerMotsManquants(manquants)) return;
+      if (!mounted) return;
     }
     if (widget.titresExistants.contains(titre)) {
       if (!await confirmerRemplacement(context, titre)) return;
@@ -569,23 +667,48 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
       return Padding(
         key: const Key('couverture'),
         padding: const EdgeInsets.only(bottom: 8),
-        child: Text(
-          [
-            manquants.isEmpty
-                ? '✅ Tous les mots sont employés dans les phrases.'
-                : '⚠️ Mots absents des phrases (${manquants.length}) : '
-                      '${manquants.map((m) => m.mot).join(', ')}. Ajoute ou '
-                      'corrige une phrase.',
-            for (final p in inutiles)
-              '⚠️ Phrase avec un nom non utilisée (elle doit commencer par '
-                  'le nom, suivi du verbe) : « $p »',
-          ].join('\n'),
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            color: manquants.isEmpty && inutiles.isEmpty
-                ? Colors.green.shade800
-                : Colors.orange.shade900,
-          ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              [
+                manquants.isEmpty
+                    ? '✅ Tous les mots sont employés dans les phrases.'
+                    : '⚠️ Mots absents des phrases (${manquants.length}) : '
+                          '${manquants.map((m) => m.mot).join(', ')}. Ajoute '
+                          'ou corrige une phrase.',
+                for (final p in inutiles)
+                  '⚠️ Phrase avec un nom non utilisée (elle doit commencer '
+                      'par le nom, suivi du verbe) : « $p »',
+              ].join('\n'),
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                color: manquants.isEmpty && inutiles.isEmpty
+                    ? Colors.green.shade800
+                    : Colors.orange.shade900,
+              ),
+            ),
+            if (manquants.isNotEmpty && _cle != null) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const Key('completer_phrases'),
+                onPressed: _completion != null ? null : _completer,
+                icon: _completion != null
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.auto_awesome),
+                label: const Text('Compléter les phrases'),
+              ),
+              if (_erreurCompletion != null)
+                Text(
+                  _erreurCompletion!,
+                  style: const TextStyle(color: LaboPalette.rouge),
+                ),
+            ],
+          ],
         ),
       );
     },
@@ -683,123 +806,129 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
               TextButton(onPressed: _abandonner, child: const Text('Annuler')),
           ],
         ),
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'Compare avec la feuille et corrige avant d\'enregistrer : '
-                    'une faute ici serait apprise par Émile.',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 12),
-                  _champ(_titre, 'Titre', key: const Key('titre_dictee')),
-                  _champ(_code, 'Code de la fiche (ex : G6, Num4)'),
-                  if (widget.complet) ...[
-                    _champ(_matiere, 'Matière'),
-                    _champ(_niveau, 'Niveau (ex : CE2, CM1)'),
-                    _champ(_succes, 'Badge : emoji puis nom'),
-                  ],
-                  DropdownButton<String>(
-                    value: _langue,
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'fr',
-                        child: Text('Dictée en français'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'en',
-                        child: Text('Dictée en anglais'),
-                      ),
-                    ],
-                    onChanged: (v) => setState(() => _langue = v ?? _langue),
-                  ),
-                  const SizedBox(height: 8),
-                  _champ(_regle, 'Règle de la semaine', lignes: 20),
-                  _choixDate(),
-                  const SizedBox(height: 8),
-                  Text(
-                    '${_mots.length} mots',
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
+        body: SafeArea(
+          top: false,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Compare avec la feuille et corrige avant d\'enregistrer : '
+                      'une faute ici serait apprise par Émile.',
+                      style: TextStyle(fontWeight: FontWeight.bold),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  for (var i = 0; i < _mots.length; i++) _carteMot(i),
-                  OutlinedButton.icon(
-                    onPressed: () =>
-                        setState(() => _mots.add(_Brouillon(null))),
-                    icon: const Icon(Icons.add),
-                    label: const Text('Ajouter un mot'),
-                  ),
-                  _blocClassement(),
-                  const SizedBox(height: 20),
-                  const Text(
-                    'Phrases de la dictée bilan blanche (tous les mots)',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
-                  ),
-                  const SizedBox(height: 8),
-                  _couverture(),
-                  for (var i = 0; i < _phrases.length; i++)
-                    Row(
-                      key: ObjectKey(_phrases[i]),
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: _champ(
-                            _phrases[i],
-                            'Phrase ${i + 1}',
-                            lignes: 3,
-                          ),
+                    const SizedBox(height: 12),
+                    _champ(_titre, 'Titre', key: const Key('titre_dictee')),
+                    _champ(_code, 'Code de la fiche (ex : G6, Num4)'),
+                    if (widget.complet) ...[
+                      _champ(_matiere, 'Matière'),
+                      _champ(_niveau, 'Niveau (ex : CE2, CM1)'),
+                      _champ(_succes, 'Badge : emoji puis nom'),
+                    ],
+                    DropdownButton<String>(
+                      value: _langue,
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'fr',
+                          child: Text('Dictée en français'),
                         ),
-                        IconButton(
-                          tooltip: 'Supprimer cette phrase',
-                          icon: const Icon(
-                            Icons.delete,
-                            color: LaboPalette.rouge,
-                          ),
-                          onPressed: () => setState(() {
-                            _aLiberer.add(_phrases.removeAt(i));
-                          }),
+                        DropdownMenuItem(
+                          value: 'en',
+                          child: Text('Dictée en anglais'),
                         ),
                       ],
+                      onChanged: (v) => setState(() => _langue = v ?? _langue),
                     ),
-                  OutlinedButton.icon(
-                    onPressed: () =>
-                        setState(() => _phrases.add(TextEditingController())),
-                    icon: const Icon(Icons.add),
-                    label: const Text('Ajouter une phrase'),
-                  ),
-                  const SizedBox(height: 16),
-                  if (_erreur != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Text(
-                        _erreur!,
-                        style: const TextStyle(
-                          color: LaboPalette.rouge,
-                          fontWeight: FontWeight.bold,
-                        ),
+                    const SizedBox(height: 8),
+                    _champ(_regle, 'Règle de la semaine', lignes: 20),
+                    _choixDate(),
+                    const SizedBox(height: 8),
+                    Text(
+                      '${_mots.length} mots',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w900,
                       ),
                     ),
-                  ElevatedButton.icon(
-                    key: const Key('enregistrer_dictee'),
-                    onPressed: _enregistrer,
-                    icon: const Icon(Icons.check_circle),
-                    label: const Text('Enregistrer la dictée'),
-                    style: ElevatedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(52),
-                      backgroundColor: Colors.green.shade700,
-                      foregroundColor: Colors.white,
+                    const SizedBox(height: 8),
+                    for (var i = 0; i < _mots.length; i++) _carteMot(i),
+                    OutlinedButton.icon(
+                      onPressed: () =>
+                          setState(() => _mots.add(_Brouillon(null))),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Ajouter un mot'),
                     ),
-                  ),
-                  const SizedBox(height: 24),
-                ],
+                    _blocClassement(),
+                    const SizedBox(height: 20),
+                    const Text(
+                      'Phrases de la dictée bilan blanche (tous les mots)',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    _couverture(),
+                    for (var i = 0; i < _phrases.length; i++)
+                      Row(
+                        key: ObjectKey(_phrases[i]),
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: _champ(
+                              _phrases[i],
+                              'Phrase ${i + 1}',
+                              lignes: 3,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Supprimer cette phrase',
+                            icon: const Icon(
+                              Icons.delete,
+                              color: LaboPalette.rouge,
+                            ),
+                            onPressed: () => setState(() {
+                              _aLiberer.add(_phrases.removeAt(i));
+                            }),
+                          ),
+                        ],
+                      ),
+                    OutlinedButton.icon(
+                      onPressed: () =>
+                          setState(() => _phrases.add(TextEditingController())),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Ajouter une phrase'),
+                    ),
+                    const SizedBox(height: 16),
+                    if (_erreur != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          _erreur!,
+                          style: const TextStyle(
+                            color: LaboPalette.rouge,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ElevatedButton.icon(
+                      key: const Key('enregistrer_dictee'),
+                      onPressed: _enregistrer,
+                      icon: const Icon(Icons.check_circle),
+                      label: const Text('Enregistrer la dictée'),
+                      style: ElevatedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(52),
+                        backgroundColor: Colors.green.shade700,
+                        foregroundColor: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                  ],
+                ),
               ),
             ),
           ),

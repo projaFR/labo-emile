@@ -363,15 +363,18 @@ class DicteeModel {
     this.dateBilan = '',
   });
 
-  DicteeModel copyWith({List<MotDictee>? mots, String? dateBilan}) =>
-      DicteeModel(
-        regle: regle,
-        langue: langue,
-        mots: mots ?? this.mots,
-        phrases: phrases,
-        ajoutee: ajoutee,
-        dateBilan: dateBilan ?? this.dateBilan,
-      );
+  DicteeModel copyWith({
+    List<MotDictee>? mots,
+    List<String>? phrases,
+    String? dateBilan,
+  }) => DicteeModel(
+    regle: regle,
+    langue: langue,
+    mots: mots ?? this.mots,
+    phrases: phrases ?? this.phrases,
+    ajoutee: ajoutee,
+    dateBilan: dateBilan ?? this.dateBilan,
+  );
 
   Map<String, dynamic> toJson() => {
     'regle': regle,

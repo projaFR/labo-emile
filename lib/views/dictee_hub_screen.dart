@@ -89,100 +89,106 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
         iconTheme: const IconThemeData(color: Colors.white),
         centerTitle: true,
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Text(
-                widget.lecon.lecon.titre,
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w900,
-                  color: LaboPalette.ink,
-                ),
-              ),
-              Text(
-                [widget.lecon.matiere, ?code].join(' · '),
-                style: const TextStyle(color: LaboPalette.muted),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '⭐ ${nombreEtapesFaites(etoiles)}/3   🧠 $pct % bien sûrs '
-                '($total mots et formes)',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              if (bilan != null)
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
                 Text(
-                  ecartJours(widget.horloge(), bilan) < 0
-                      ? '📅 Dictée bilan passée (${libelleJour(bilan)})'
-                      : '📅 Dictée bilan : ${libelleJour(bilan)}',
+                  widget.lecon.lecon.titre,
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w900,
+                    color: LaboPalette.ink,
+                  ),
                 ),
-              if (d.regle.isNotEmpty) ...[
+                Text(
+                  [widget.lecon.matiere, ?code].join(' · '),
+                  style: const TextStyle(color: LaboPalette.muted),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '⭐ ${nombreEtapesFaites(etoiles)}/3   🧠 $pct % bien sûrs '
+                  '($total mots et formes)',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                if (bilan != null)
+                  Text(
+                    ecartJours(widget.horloge(), bilan) < 0
+                        ? '📅 Dictée bilan passée (${libelleJour(bilan)})'
+                        : '📅 Dictée bilan : ${libelleJour(bilan)}',
+                  ),
+                if (d.regle.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: TexteMaths(
+                        '📏 ${d.regle}',
+                        dessinerTout: true,
+                        style: const TextStyle(fontSize: 15),
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: TexteMaths(
-                      '📏 ${d.regle}',
-                      dessinerTout: true,
-                      style: const TextStyle(fontSize: 15),
+                for (final a in activitesDisponibles(d))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Card(
+                      color: a == duJour ? const Color(0xFFFFF8E1) : null,
+                      child: ListTile(
+                        key: Key('activite_${a.name}'),
+                        minVerticalPadding: 14,
+                        leading: Text(
+                          a.icone,
+                          style: const TextStyle(fontSize: 28),
+                        ),
+                        title: Text(
+                          a.nom,
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        subtitle: Text(
+                          [
+                            if (a == duJour) 'Conseillé aujourd\'hui',
+                            _detail(a, d, vus),
+                          ].join('\n'),
+                        ),
+                        trailing: a.etoile < etoiles.length && etoiles[a.etoile]
+                            ? const Text('⭐', style: TextStyle(fontSize: 22))
+                            : const Icon(Icons.chevron_right),
+                        onTap: () => _lancer(a),
+                      ),
                     ),
                   ),
-                ),
-              ],
-              const SizedBox(height: 12),
-              for (final a in activitesDisponibles(d))
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Card(
-                    color: a == duJour ? const Color(0xFFFFF8E1) : null,
+                if (aClasser)
+                  Card(
                     child: ListTile(
-                      key: Key('activite_${a.name}'),
+                      key: const Key('activite_classement'),
                       minVerticalPadding: 14,
-                      leading: Text(
-                        a.icone,
-                        style: const TextStyle(fontSize: 28),
+                      leading: const Text(
+                        '🗂️',
+                        style: TextStyle(fontSize: 28),
                       ),
-                      title: Text(
-                        a.nom,
-                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      title: const Text(
+                        'Classer avec la règle',
+                        style: TextStyle(fontWeight: FontWeight.bold),
                       ),
-                      subtitle: Text(
-                        [
-                          if (a == duJour) 'Conseillé aujourd\'hui',
-                          _detail(a, d, vus),
-                        ].join('\n'),
+                      subtitle: const Text(
+                        'Range les mots dans les bonnes boîtes',
                       ),
-                      trailing: a.etoile < etoiles.length && etoiles[a.etoile]
-                          ? const Text('⭐', style: TextStyle(fontSize: 22))
-                          : const Icon(Icons.chevron_right),
-                      onTap: () => _lancer(a),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () async {
+                        await widget.classer!();
+                        if (mounted) setState(() {});
+                      },
                     ),
                   ),
-                ),
-              if (aClasser)
-                Card(
-                  child: ListTile(
-                    key: const Key('activite_classement'),
-                    minVerticalPadding: 14,
-                    leading: const Text('🗂️', style: TextStyle(fontSize: 28)),
-                    title: const Text(
-                      'Classer avec la règle',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    subtitle: const Text(
-                      'Range les mots dans les bonnes boîtes',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () async {
-                      await widget.classer!();
-                      if (mounted) setState(() {});
-                    },
-                  ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

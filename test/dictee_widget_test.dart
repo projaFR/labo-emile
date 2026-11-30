@@ -252,6 +252,8 @@ void main() {
     await tester.ensureVisible(bouton);
     await tester.tap(bouton);
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('enregistrer_incomplet')));
+    await tester.pumpAndSettle();
     expect(find.text('Remplacer la leçon existante ?'), findsOneWidget);
     await tester.tap(find.text('ANNULER'));
     await tester.pumpAndSettle();
@@ -260,6 +262,8 @@ void main() {
     await tester.ensureVisible(bouton);
     await tester.pumpAndSettle();
     await tester.tap(bouton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('enregistrer_incomplet')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('REMPLACER'));
     await tester.pumpAndSettle();

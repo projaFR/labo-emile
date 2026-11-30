@@ -754,12 +754,15 @@ class _HomeScreenState extends State<HomeScreen> {
       RouteRapide(
         builder: (_) => Scaffold(
           appBar: AppBar(title: const Text('Classer avec la règle')),
-          body: ExerciseView(
-            lesson: r.lecon.copyWith(exercices: exercices),
-            horsSeance: true,
-            onSuccess: () => _handleSuccess(1),
-            onFailure: _handleFailure,
-            onPerfectScore: () {},
+          body: SafeArea(
+            top: false,
+            child: ExerciseView(
+              lesson: r.lecon.copyWith(exercices: exercices),
+              horsSeance: true,
+              onSuccess: () => _handleSuccess(1),
+              onFailure: _handleFailure,
+              onPerfectScore: () {},
+            ),
           ),
         ),
       ),

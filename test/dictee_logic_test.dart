@@ -143,7 +143,8 @@ void main() {
     test('Gemini (faux) : dictée demandée et lue, aucun vrai appel', () async {
       String? corps;
       final client = MockClient((req) async {
-        corps = req.body;
+        // La 1re demande ; les suivantes complètent les phrases.
+        corps ??= req.body;
         return http.Response.bytes(
           utf8.encode(
             jsonEncode({

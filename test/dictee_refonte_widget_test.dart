@@ -279,6 +279,10 @@ void main() {
         await tester.pumpAndSettle();
       }
       await _toucher(tester, find.byKey(const Key('enregistrer_dictee')));
+      // La feuille sans modification a des mots hors des phrases.
+      if (!modifier) {
+        await _toucher(tester, find.byKey(const Key('enregistrer_incomplet')));
+      }
       final d = recu!.importee.lecon.dictee!;
       final avant = origine.dictee!;
       expect(d.dateBilan, avant.dateBilan);

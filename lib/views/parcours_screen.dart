@@ -94,7 +94,8 @@ class _ParcoursScreenState extends State<ParcoursScreen> {
     if (!mounted || _phase != _Phase.etape) return;
     setState(() {
       _resultats[_indice] = r;
-      _phase = widget.complet && etapeSuivante(_pos, widget.etapes.length) != null
+      _phase =
+          widget.complet && etapeSuivante(_pos, widget.etapes.length) != null
           ? _Phase.transition
           : _Phase.recap;
     });
@@ -207,7 +208,8 @@ class _ParcoursScreenState extends State<ParcoursScreen> {
   Widget _corps() {
     switch (_phase) {
       case _Phase.etape:
-        final dejaFaite = _indice < _etoilesAvant.length && _etoilesAvant[_indice];
+        final dejaFaite =
+            _indice < _etoilesAvant.length && _etoilesAvant[_indice];
         return Column(
           children: [
             if (dejaFaite)
@@ -230,7 +232,8 @@ class _ParcoursScreenState extends State<ParcoursScreen> {
           key: ValueKey('t$_gen-$_pos'),
           numero: _pos + 1,
           resultat: _resultats[_indice]!,
-          etoileAcquise: _resultats[_indice]!.etoile ||
+          etoileAcquise:
+              _resultats[_indice]!.etoile ||
               (_indice < _etoilesAvant.length && _etoilesAvant[_indice]),
           diamants: widget.diamants,
           baseDiamants: _baseEtape,
@@ -317,61 +320,64 @@ class _ParcoursScreenState extends State<ParcoursScreen> {
             onPressed: enRecap ? () => Navigator.of(context).pop() : _quitter,
           ),
         ),
-        body: Stack(
-          children: [
-            Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            enRecap
-                                ? (widget.complet
-                                      ? "Leçon terminée"
-                                      : "Étape terminée")
-                                : libelleEtape(_pos, total, _indice),
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 15,
-                              color: LaboPalette.ink,
+        body: SafeArea(
+          top: false,
+          child: Stack(
+            children: [
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 720),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              enRecap
+                                  ? (widget.complet
+                                        ? "Leçon terminée"
+                                        : "Étape terminée")
+                                  : libelleEtape(_pos, total, _indice),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                                color: LaboPalette.ink,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 6),
-                          TweenAnimationBuilder<double>(
-                            tween: Tween(
-                              begin: 0,
-                              end: progressionParcours(fait, total),
-                            ),
-                            duration: const Duration(milliseconds: 500),
-                            curve: Curves.easeOut,
-                            builder: (_, v, _) => ClipRRect(
-                              borderRadius: BorderRadius.circular(6),
-                              child: LinearProgressIndicator(
-                                value: v,
-                                minHeight: 10,
-                                backgroundColor: Colors.blue.shade100,
-                                valueColor: const AlwaysStoppedAnimation(
-                                  LaboPalette.good,
+                            const SizedBox(height: 6),
+                            TweenAnimationBuilder<double>(
+                              tween: Tween(
+                                begin: 0,
+                                end: progressionParcours(fait, total),
+                              ),
+                              duration: const Duration(milliseconds: 500),
+                              curve: Curves.easeOut,
+                              builder: (_, v, _) => ClipRRect(
+                                borderRadius: BorderRadius.circular(6),
+                                child: LinearProgressIndicator(
+                                  value: v,
+                                  minHeight: 10,
+                                  backgroundColor: Colors.blue.shade100,
+                                  valueColor: const AlwaysStoppedAnimation(
+                                    LaboPalette.good,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    Expanded(child: _corps()),
-                  ],
+                      Expanded(child: _corps()),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            ConfettiCouche(controller: widget.confetti),
-          ],
+              ConfettiCouche(controller: widget.confetti),
+            ],
+          ),
         ),
       ),
     );

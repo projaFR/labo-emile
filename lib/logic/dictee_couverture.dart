@@ -84,6 +84,9 @@ final RegExp _determinant = RegExp(
 
 final RegExp _separateurs = RegExp(r"([ '\-])");
 
+/// Pronom sujet en tête d'une expression figée (motif).
+final RegExp _sujetFige = RegExp(r'^\(\?:(il|elle|on|ils|elles)\) ');
+
 /// Motifs (mots entiers) qui prouvent que [m] est employé.
 Iterable<String> _motifs(MotDictee m, String langue) sync* {
   // « beau / belle » : une des écritures suffit.
@@ -112,7 +115,13 @@ Iterable<String> _motifs(MotDictee m, String langue) sync* {
         motif.write('(?:${v.map(RegExp.escape).join('|')})');
       }
     }
-    yield motif.toString();
+    // « il était » est aussi employé dans « il n'était ».
+    yield m.estVerbe
+        ? motif.toString().replaceFirstMapped(
+            _sujetFige,
+            (s) => "${s[0]}(?:ne |n')?",
+          )
+        : motif.toString();
     // « lorsque » devant une voyelle : « lorsqu'il ».
     if (!m.estVerbe &&
         m.categorie == 'mot outil' &&
@@ -120,7 +129,8 @@ Iterable<String> _motifs(MotDictee m, String langue) sync* {
       yield "${RegExp.escape(noyau.substring(0, noyau.length - 1))}(?=')";
     }
   }
-  if (m.estVerbe) {
+  // Une forme figée n'a pas d'autre écriture que celle de la feuille.
+  if (m.estVerbe && !formeFigee(m.mot, langue)) {
     for (final (i, f) in m.formes.indexed) {
       var v = _norme(decomposerForme(f).verbe);
       v = v.replaceFirst(RegExp(r"^(?:(?:me|te|se|nous|vous) |[mts]')"), '');
@@ -156,4 +166,31 @@ List<MotDictee> motsNonCouverts(DicteeModel d) {
     for (final m in d.mots)
       if (!phrases.any((p) => phraseEmploie(p, m, d.langue))) m,
   ];
+}
+
+/// Longueur maximale d'une phrase ajoutée à une dictée.
+const int kMaxMotsPhraseDictee = 12;
+
+final RegExp _motEcrit = RegExp(r'[\p{L}\p{N}]', unicode: true);
+
+/// Parmi les phrases [proposees], celles à ajouter à [d] : chacune place au
+/// moins un mot encore absent, compte [kMaxMotsPhraseDictee] mots au plus et
+/// n'est pas un doublon.
+List<String> phrasesUtiles(DicteeModel d, Iterable<String> proposees) {
+  var manquants = motsNonCouverts(d);
+  final vues = {for (final p in phrasesBilan(d)) _norme(p)};
+  final res = <String>[];
+  for (final brute in proposees) {
+    final p = brute.trim();
+    final longueur = p.split(RegExp(r'\s+')).where(_motEcrit.hasMatch).length;
+    if (longueur == 0 || longueur > kMaxMotsPhraseDictee) continue;
+    final restants = [
+      for (final m in manquants)
+        if (!phraseEmploie(p, m, d.langue)) m,
+    ];
+    if (restants.length == manquants.length || !vues.add(_norme(p))) continue;
+    manquants = restants;
+    res.add(p);
+  }
+  return res;
 }

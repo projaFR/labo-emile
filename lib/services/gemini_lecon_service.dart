@@ -4,8 +4,10 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../logic/dictee_logic.dart';
 import '../logic/texte_maths.dart';
 import '../logic/lecon_json_logic.dart';
+import '../models/lesson_model.dart';
 
 /// Modèle général recommandé par Google (photos et documents), essayé d'abord.
 const String kModeleGeminiPrincipal = 'gemini-4-hydrogen';
@@ -35,6 +37,12 @@ const Duration kDelaiTestGemini = Duration(minutes: 2);
 
 /// Nombre maximal d'essais par demande, pour ménager le quota gratuit.
 const int kMaxEssaisGemini = 4;
+
+/// Demandes de phrases en plus, au maximum, pour les mots absents d'une dictée.
+const int kMaxRelancesCouverture = 2;
+
+/// Attente totale maximale du bouton « Compléter les phrases ».
+const Duration kDelaiCompletionGemini = Duration(minutes: 3);
 
 /// Nom de modèle Flash stable (ni préversion, ni expérience, ni nom de code) :
 /// avec [kModeleGeminiPrincipal], les seuls essayés d'office en « Automatique ».
@@ -79,6 +87,9 @@ class ControleGemini {
 
   /// Un autre modèle est prêt à prendre la suite.
   bool peutPasser = false;
+
+  /// Mots à placer pendant le complément des phrases d'une dictée (0 avant).
+  int motsAPlacer = 0;
 
   final Completer<void> _annulation = Completer<void>();
   void Function()? _passer;
@@ -606,15 +617,142 @@ Règles strictes :
      * Dans la colonne des verbes, une forme déjà conjuguée ou une expression figée (ex : "il était") se recopie telle quelle, "categorie": "verbe", SANS "formes", "phrasesFormes" ni "phrasesNoms" : ne la conjugue pas et ne la remplace pas par son infinitif.
      * verbes seulement : "formes" = présent aux 6 personnes avec le pronom (je, tu, il, nous, vous, ils), et "phrasesFormes" = 6 phrases très courtes, dans le même ordre, chacune contenant exactement la forme (pronom suivi du verbe).
      * verbes seulement, en plus : "phrasesNoms" = 2 phrases très courtes dont le sujet est un NOM (jamais un pronom) : la première au singulier (verbe conjugué comme avec "il"), la seconde au pluriel (verbe conjugué comme avec "ils"). La phrase COMMENCE par le sujet, suivi immédiatement du verbe. Réutilise des noms de la feuille. "pronom" : le pronom qui remplace ce sujet ("il", "elle", "ils" ou "elles").
-   - "phrases" : la dictée bilan blanche. Des phrases courtes de CE2 (12 mots au plus), autant que nécessaire (environ 5 à 8), qui emploient TOUS les mots de la liste, chacun au moins une fois, sans en oublier un seul (noms et adjectifs peuvent s'accorder ; verbes conjugués au présent). Emploie chaque verbe de la liste, et au moins une phrase a un NOM au pluriel pour sujet d'un verbe. Vérifie mot par mot avant de répondre.
+   - "phrases" : la dictée bilan blanche. Des phrases courtes de CE2 (12 mots au plus), autant que nécessaire (compte environ une phrase pour 3 mots, soit souvent 8 à 12 phrases), qui emploient TOUS les mots de la liste, chacun au moins une fois, sans en oublier un seul (noms et adjectifs peuvent s'accorder ; verbes conjugués au PRÉSENT uniquement, jamais au futur ni au passé ; seule une expression figée de la liste, comme "il était", se recopie telle quelle). Emploie chaque verbe de la liste, et au moins une phrase a un NOM au pluriel pour sujet d'un verbe. Vérifie mot par mot avant de répondre.
    - Avec une fiche de lecture : les "phrases", les "contexte" et les phrases des verbes s'inspirent du sujet de son texte (sans le recopier), mais n'emploient que des mots de la liste et des mots très simples de CE2 (aucun mot difficile pris dans le texte). Les "phrases" couvrent toujours tous les mots de la liste.
    - "exercices" : SEULEMENT si la règle permet de ranger des mots de la liste selon leur écriture ou leur son (ex : "ç fait [s]", "c fait [s]", "qu fait [k]", "c fait [k]"), mets UN exercice : {"type": "classement", "question": "Range les mots selon la règle de la semaine.", "consigne": "Touche un mot, puis sa boîte.", "options": ["une cité", "un maçon"], "reponsesMultiples": ["c fait [s]", "ç fait [s]"], "astuceErreur": "..."}. "options" : uniquement des mots de la liste, recopiés exactement ; "reponsesMultiples" : la boîte de chacun, dans le même ordre (2 à 4 boîtes). Un mot qui irait dans plusieurs boîtes, ou dans aucune clairement, n'est PAS mis. Si la règle ne s'y prête pas : "exercices": [].
    - Orthographe irréprochable : l'enfant apprendra exactement ce que tu écris.
 ''';
 
+/// Consigne donnée à Gemini pour les seules phrases qui manquent à une dictée.
+const String kPromptSystemeGeminiPhrases = '''
+Tu es un professeur des écoles (niveau CE2). Tu complètes une dictée : on te donne des mots qui ne sont encore dans aucune phrase.
+Règles strictes :
+- Réponds UNIQUEMENT avec un objet JSON valide : {"phrases": ["...", "..."]}.
+- Écris des phrases courtes et simples de CE2, de 12 mots au plus.
+- Emploie TOUS les mots demandés, chacun au moins une fois ; plusieurs mots par phrase si elle reste naturelle.
+- Noms et adjectifs peuvent s'accorder. Verbes conjugués au PRÉSENT uniquement (jamais au futur ni au passé). Une expression figée se recopie telle quelle.
+- Ne répète aucune phrase déjà écrite. Hors des mots demandés, n'utilise que des mots très simples.
+- Orthographe irréprochable : l'enfant apprendra exactement ce que tu écris.
+''';
+
+String _demandePhrases(DicteeModel d, List<MotDictee> manquants) => [
+  'Les phrases sont en ${d.langue == 'en' ? 'anglais' : 'français'}.',
+  'Mots à employer :',
+  for (final m in manquants)
+    if (m.estVerbe && formeFigee(m.mot, d.langue))
+      '- ${m.mot} (expression figée, à recopier telle quelle)'
+    else if (m.estVerbe && m.formes.any((f) => f.trim().isNotEmpty))
+      '- ${m.mot} (verbe ; au présent : ${m.formes.join(', ')})'
+    else
+      '- ${m.mot} (${m.categorie})',
+  if (phrasesBilan(d).isNotEmpty) ...[
+    'Phrases déjà écrites :',
+    for (final p in phrasesBilan(d)) '- $p',
+  ],
+].join('\n');
+
+/// Les phrases d'une réponse de complément, ou `null` si elle est illisible.
+List<String>? _lirePhrases(String texte) {
+  try {
+    final json = jsonDecode(nettoyerJsonLecon(texte));
+    final phrases = (json as Map)['phrases'] as List;
+    return [
+      for (final p in phrases)
+        if (p is String) p,
+    ];
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Résultat d'un complément : les phrases à ajouter (même après un échec en
+/// route), l'éventuelle erreur, et si une demande a échoué sans réponse.
+typedef CompletionDictee = ({
+  List<String> ajoutees,
+  ErreurGeminiLecon? erreur,
+  bool appelEchoue,
+});
+
+/// Demande à Gemini, en texte seul, des phrases pour les mots de [dictee]
+/// qu'aucune phrase n'emploie ([kMaxRelancesCouverture] demandes au plus). Ne
+/// lève jamais d'exception : la dictée déjà obtenue n'est jamais perdue.
+Future<CompletionDictee> completerPhrasesDictee({
+  required String apiKey,
+  required DicteeModel dictee,
+  String? modelePrefere,
+  String? premierModele,
+  Set<String> modelesEnQuota = const {},
+  http.Client? client,
+  Stopwatch? chrono,
+  Duration timeout = kDelaiCompletionGemini,
+  Duration delaiParEssai = kDelaiEssaiGemini,
+  Duration delaiSilence = kSilenceMaxGemini,
+  ControleGemini? controle,
+  void Function(int jetons)? surUtilisation,
+}) async {
+  final c = client ?? http.Client();
+  final temps = chrono ?? (Stopwatch()..start());
+  final pref = modelePrefere?.trim() ?? '';
+  var premier = premierModele;
+  var courante = dictee;
+  final ajoutees = <String>[];
+  ErreurGeminiLecon? erreur;
+  var appelEchoue = false;
+  try {
+    for (var i = 0; i < kMaxRelancesCouverture; i++) {
+      final manquants = motsNonCouverts(courante);
+      if (manquants.isEmpty) break;
+      controle?.motsAPlacer = manquants.length;
+      controle?.surChangement?.call();
+      final (texte, modele) = await _appelerAvecRepliModele(
+        client: c,
+        apiKey: apiKey.trim(),
+        systeme: kPromptSystemeGeminiPhrases,
+        contents: [
+          {
+            'role': 'user',
+            'parts': [
+              {'text': _demandePhrases(courante, manquants)},
+            ],
+          },
+        ],
+        modeleChoisi: pref.isEmpty ? null : pref,
+        premier: premier,
+        modelesEnQuota: modelesEnQuota,
+        chrono: temps,
+        delaiTotal: timeout,
+        delaiParEssai: delaiParEssai,
+        delaiSilence: delaiSilence,
+        controle: controle,
+        surUtilisation: surUtilisation,
+      );
+      premier = modele;
+      final phrases = _lirePhrases(texte);
+      if (phrases == null) {
+        erreur = const ErreurGeminiLecon('Réponse de Gemini illisible.');
+        continue;
+      }
+      erreur = null;
+      ajoutees.addAll(phrasesUtiles(courante, phrases));
+      courante = dictee.copyWith(phrases: [...dictee.phrases, ...ajoutees]);
+    }
+  } on ErreurGeminiLecon catch (e) {
+    erreur = e;
+    appelEchoue = true;
+  } catch (_) {
+    erreur = const ErreurGeminiLecon('Impossible de compléter les phrases.');
+    appelEchoue = true;
+  } finally {
+    if (client == null) c.close();
+  }
+  return (ajoutees: ajoutees, erreur: erreur, appelEchoue: appelEchoue);
+}
+
 /// Envoie les [photos] à Gemini et renvoie la leçon validée prête à importer.
+/// Les mots d'une dictée absents des phrases sont redemandés à Gemini
+/// ([completerPhrasesDictee] ; [surEchecCompletion] si une demande échoue).
 /// Avec [modeleUnique] (comparaison) : ce modèle seul, une seule demande, sans
-/// repli ni correction.
+/// repli, correction ni complément.
 Future<LeconImportee> genererLeconDepuisPhotos({
   required String apiKey,
   required List<PhotoLecon> photos,
@@ -629,6 +767,7 @@ Future<LeconImportee> genererLeconDepuisPhotos({
   Duration delaiSilence = kSilenceMaxGemini,
   ControleGemini? controle,
   void Function(int jetons)? surUtilisation,
+  void Function(ErreurGeminiLecon erreur)? surEchecCompletion,
 }) async {
   final cle = apiKey.trim();
   if (cle.isEmpty) {
@@ -687,8 +826,36 @@ Future<LeconImportee> genererLeconDepuisPhotos({
     );
 
     controle?._verifier();
+    Future<LeconImportee> completer(LeconImportee res, String repondu) async {
+      final d = res.lecon.dictee;
+      if (d == null || modeleUnique != null) return res;
+      final suite = await completerPhrasesDictee(
+        apiKey: cle,
+        dictee: d,
+        modelePrefere: choisi,
+        premierModele: repondu,
+        modelesEnQuota: modelesEnQuota,
+        client: c,
+        chrono: chrono,
+        timeout: timeout,
+        delaiParEssai: delaiParEssai,
+        delaiSilence: delaiSilence,
+        controle: controle,
+        surUtilisation: surUtilisation,
+      );
+      if (suite.appelEchoue) surEchecCompletion?.call(suite.erreur!);
+      if (suite.ajoutees.isEmpty) return res;
+      return LeconImportee(
+        res.matiere,
+        res.lecon.copyWith(
+          dictee: d.copyWith(phrases: [...d.phrases, ...suite.ajoutees]),
+        ),
+      );
+    }
+
+    final LeconImportee lue;
     try {
-      return analyserJsonLecon(reparerEchappementsLatex(texte));
+      lue = analyserJsonLecon(reparerEchappementsLatex(texte));
     } on FormatException catch (e) {
       if (modeleUnique != null) {
         throw ErreurGeminiLecon(
@@ -732,15 +899,18 @@ Future<LeconImportee> genererLeconDepuisPhotos({
         surUtilisation: surUtilisation,
       );
       controle?._verifier();
+      final LeconImportee corrigee;
       try {
-        return analyserJsonLecon(reparerEchappementsLatex(texteCorrige));
+        corrigee = analyserJsonLecon(reparerEchappementsLatex(texteCorrige));
       } on FormatException catch (e2) {
         throw ErreurGeminiLecon(
           'Gemini a répondu un format invalide : ${e2.message}',
           details: '$modeleCorrige : format invalide',
         );
       }
+      return await completer(corrigee, modeleCorrige);
     }
+    return await completer(lue, modele);
   } finally {
     if (doitFermer) c.close();
   }
@@ -819,6 +989,7 @@ Future<(String, String)> _appelerAvecRepliModele({
   required String apiKey,
   required List<Map<String, dynamic>> contents,
   required String? modeleChoisi,
+  String systeme = kPromptSystemeGeminiLecon,
   String? premier,
   String? modeleUnique,
   required Set<String> modelesEnQuota,
@@ -920,6 +1091,7 @@ Future<(String, String)> _appelerAvecRepliModele({
         client: client,
         modele: modele,
         apiKey: apiKey,
+        systeme: systeme,
         contents: contents,
         timeout: limite,
         silenceMax: suite ? delaiSilence : null,
@@ -981,6 +1153,7 @@ Future<String> _appelerGemini({
   required http.Client client,
   required String modele,
   required String apiKey,
+  required String systeme,
   required List<Map<String, dynamic>> contents,
   required Duration timeout,
   required Duration? silenceMax,
@@ -1003,7 +1176,7 @@ Future<String> _appelerGemini({
     corps: jsonEncode({
       'systemInstruction': {
         'parts': [
-          {'text': kPromptSystemeGeminiLecon},
+          {'text': systeme},
         ],
       },
       'contents': contents,

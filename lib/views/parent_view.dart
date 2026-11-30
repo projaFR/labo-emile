@@ -174,12 +174,15 @@ class _ParentViewState extends State<ParentView> {
       MaterialPageRoute(
         builder: (_) => Scaffold(
           appBar: AppBar(title: Text("🧪 Test : ${choix.titre}")),
-          body: ExerciseView(
-            lesson: choix,
-            modeTestParent: true,
-            onSuccess: () {},
-            onFailure: () {},
-            onPerfectScore: () {},
+          body: SafeArea(
+            top: false,
+            child: ExerciseView(
+              lesson: choix,
+              modeTestParent: true,
+              onSuccess: () {},
+              onFailure: () {},
+              onPerfectScore: () {},
+            ),
           ),
         ),
       ),
@@ -610,7 +613,11 @@ class _ParentViewState extends State<ParentView> {
         top: 20,
         left: 20,
         right: 20,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+        // Au-dessus du clavier ou de la barre de navigation du téléphone.
+        bottom:
+            MediaQuery.viewInsetsOf(context).bottom +
+            MediaQuery.paddingOf(context).bottom +
+            20,
       ),
       child: SingleChildScrollView(
         child: Column(

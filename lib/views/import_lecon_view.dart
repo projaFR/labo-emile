@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
-import '../logic/dictee_regle.dart';
+import '../logic/dictee_logic.dart';
 import '../logic/lecon_json_logic.dart';
 import '../logic/texte_maths.dart';
 import '../logic/trophees_logic.dart';
@@ -65,6 +65,9 @@ class _ImportLeconViewState extends State<ImportLeconView> {
   UtilisationGeminiJour? _utilisationGemini;
   bool _enCours = false;
   ControleGemini? _controle;
+
+  /// Les phrases d'une dictée collée sont en cours de complément.
+  bool _completionCollee = false;
   String? _erreurPhoto;
   ErreurGeminiLecon? _erreurGemini;
   String? _errorMessage;
@@ -244,6 +247,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
     });
     var jetonsRecus = 0;
     var appelsRecus = 0;
+    String? echecCompletion;
     final client = (widget.nouveauClient ?? http.Client.new)();
     try {
       final lecon = await genererLeconDepuisPhotos(
@@ -259,11 +263,15 @@ class _ImportLeconViewState extends State<ImportLeconView> {
           appelsRecus++;
           jetonsRecus += jetons;
         },
+        surEchecCompletion: (e) => echecCompletion = e.message,
       );
       final util = await GeminiQuotaStore.enregistrer(
-        appelsAjoutes: appelsRecus > 0 ? appelsRecus : 1,
+        appelsAjoutes:
+            (appelsRecus > 0 ? appelsRecus : 1) +
+            (echecCompletion != null ? 1 : 0),
         leconsAjoutees: 1,
         jetonsAjoutes: jetonsRecus,
+        limiteAtteinte: echecCompletion?.contains('Limite gratuite') ?? false,
       );
       if (!mounted) return;
       setState(() {
@@ -298,9 +306,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
       });
     } catch (_) {
       if (!mounted) return;
-      setState(
-        () => _erreurPhoto = 'Erreur inattendue pendant la création.',
-      );
+      setState(() => _erreurPhoto = 'Erreur inattendue pendant la création.');
     } finally {
       client.close();
       if (mounted) {
@@ -351,6 +357,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
           builder: (_) => DicteeEditionView(
             initiale: LeconImportee(matiere, lecon),
             titresExistants: widget.titresExistants,
+            nouveauClient: widget.nouveauClient,
           ),
         ),
       );
@@ -396,21 +403,85 @@ class _ImportLeconViewState extends State<ImportLeconView> {
     _importJsonLesson();
   }
 
-  void _importJsonLesson() {
+  Future<void> _importJsonLesson() async {
+    if (_enCours) return;
     setState(() => _errorMessage = null);
     final rawText = _jsonController.text.trim();
     if (rawText.isEmpty) return;
 
+    final LeconImportee res;
     try {
-      final res = analyserJsonLecon(reparerEchappementsLatex(rawText));
-      _finaliser(res);
+      res = analyserJsonLecon(reparerEchappementsLatex(rawText));
     } on FormatException catch (e) {
       setState(() => _errorMessage = e.message);
+      return;
     } catch (_) {
       setState(() {
         _errorMessage =
             '❌ Code JSON mal copié ou invalide. Vérifie la syntaxe.';
       });
+      return;
+    }
+    final completee = await _completerDicteeCollee(res);
+    if (mounted) await _finaliser(completee);
+  }
+
+  /// Dictée collée à laquelle il manque des mots : Gemini complète les phrases
+  /// si une clé est enregistrée. En cas d'échec, elle est gardée telle quelle.
+  Future<LeconImportee> _completerDicteeCollee(LeconImportee res) async {
+    final d = res.lecon.dictee;
+    if (d == null || motsNonCouverts(d).isEmpty) return res;
+    setState(() => _enCours = true);
+    http.Client? client;
+    try {
+      final cle = await lireCleGemini();
+      if (cle == null || !mounted) return res;
+      final controle = ControleGemini();
+      controle.surChangement = () {
+        if (mounted) setState(() {});
+      };
+      setState(() {
+        _controle = controle;
+        _completionCollee = true;
+      });
+      client = (widget.nouveauClient ?? http.Client.new)();
+      var appels = 0;
+      var jetons = 0;
+      final suite = await completerPhrasesDictee(
+        apiKey: cle,
+        dictee: d,
+        modelePrefere: await lireModeleGeminiPrefere(),
+        modelesEnQuota: await lireModelesGeminiEnQuota(),
+        client: client,
+        controle: controle,
+        surUtilisation: (n) {
+          appels++;
+          jetons += n;
+        },
+      );
+      final util = await GeminiQuotaStore.enregistrerCompletion(
+        appelsRecus: appels,
+        jetons: jetons,
+        echec: suite.appelEchoue ? suite.erreur!.message : null,
+      );
+      if (mounted) setState(() => _utilisationGemini = util);
+      return LeconImportee(
+        res.matiere,
+        res.lecon.copyWith(
+          dictee: d.copyWith(phrases: [...d.phrases, ...suite.ajoutees]),
+        ),
+      );
+    } catch (_) {
+      return res;
+    } finally {
+      client?.close();
+      if (mounted) {
+        setState(() {
+          _enCours = false;
+          _controle = null;
+          _completionCollee = false;
+        });
+      }
     }
   }
 
@@ -545,8 +616,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
           controller: _precisionController,
           enabled: !_enCours,
           decoration: const InputDecoration(
-            hintText:
-                "Précision pour l'IA (facultatif, ex : CE2, table de 7…)",
+            hintText: "Précision pour l'IA (facultatif, ex : CE2, table de 7…)",
             border: OutlineInputBorder(),
             isDense: true,
           ),
@@ -611,8 +681,9 @@ class _ImportLeconViewState extends State<ImportLeconView> {
                 ),
               ),
               TextButton.icon(
-                onPressed:
-                    (_enCours || _chargementModeles) ? null : _choisirModeleGemini,
+                onPressed: (_enCours || _chargementModeles)
+                    ? null
+                    : _choisirModeleGemini,
                 icon: _chargementModeles
                     ? const SizedBox(
                         width: 14,
@@ -640,7 +711,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
             ),
           ),
         ],
-        if (_controle != null) ...[
+        if (_controle != null && !_completionCollee) ...[
           const SizedBox(height: 12),
           AttenteGemini(controle: _controle!, dictee: _feuilleDictee),
         ],
@@ -686,8 +757,8 @@ class _ImportLeconViewState extends State<ImportLeconView> {
     final texte = util.limiteAtteinte
         ? 'Quota gratuit Gemini atteint aujourd’hui (réessaie demain)'
         : 'Quota du jour (estimation) : '
-            '~${util.restantIndicatif} / ${UtilisationGeminiJour.kQuotaIndicatifJour} '
-            'restants (${util.lecons} leçon${util.lecons > 1 ? 's' : ''}$jetonsK)';
+              '~${util.restantIndicatif} / ${UtilisationGeminiJour.kQuotaIndicatifJour} '
+              'restants (${util.lecons} leçon${util.lecons > 1 ? 's' : ''}$jetonsK)';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -738,7 +809,11 @@ class _ImportLeconViewState extends State<ImportLeconView> {
         top: 20,
         left: 20,
         right: 20,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+        // Au-dessus du clavier ou de la barre de navigation du téléphone.
+        bottom:
+            MediaQuery.viewInsetsOf(context).bottom +
+            MediaQuery.paddingOf(context).bottom +
+            20,
       ),
       child: SingleChildScrollView(
         child: Column(
@@ -762,10 +837,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
               ],
             ),
             const SizedBox(height: 12),
-            if (avecPhoto) ...[
-              _blocPhotoGemini(),
-              const SizedBox(height: 12),
-            ],
+            if (avecPhoto) ...[_blocPhotoGemini(), const SizedBox(height: 12)],
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
               initiallyExpanded: !avecPhoto,
@@ -806,10 +878,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
                 TextField(
                   controller: _jsonController,
                   maxLines: 5,
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 13,
-                  ),
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
                   decoration: InputDecoration(
                     hintText: 'Colle le code JSON de Claude ici...',
                     border: const OutlineInputBorder(),
@@ -830,6 +899,10 @@ class _ImportLeconViewState extends State<ImportLeconView> {
                     ),
                   ),
                 ],
+                if (_completionCollee && _controle != null) ...[
+                  const SizedBox(height: 10),
+                  AttenteGemini(controle: _controle!, dictee: true),
+                ],
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -837,7 +910,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
                       child: SizedBox(
                         height: 48,
                         child: ElevatedButton.icon(
-                          onPressed: _pasteAndImport,
+                          onPressed: _enCours ? null : _pasteAndImport,
                           icon: const Icon(Icons.content_paste),
                           label: const Text(
                             'Coller et importer',
@@ -858,7 +931,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
                       child: SizedBox(
                         height: 48,
                         child: ElevatedButton.icon(
-                          onPressed: _importJsonLesson,
+                          onPressed: _enCours ? null : _importJsonLesson,
                           icon: const Icon(Icons.download_done),
                           label: const Text(
                             'Analyser 🚀',

@@ -1,10 +1,13 @@
-# 🔬 Labo d'Émile — version 2.0.31
+# 🔬 Labo d'Émile — version 2.0.32
 
 Application éducative Flutter (vraie appli Android `fr.thibaut.laboemile`, et PWA web) pour enfants, conçue pour apprendre en s'amusant grâce à un système de leçons injectées par l'IA.
 
 ---
 
 ## 📱 Fonctionnalités
+
+### Tous les mots dans les phrases de la dictée (2.0.32)
+- Quand des mots de la feuille manquent dans les phrases, l'appli redemande d'elle-même à Gemini (texte seul, 2 demandes au plus) des phrases pour ces seuls mots. Sur l'écran de vérification : bouton « Compléter les phrases » (avec une clé Gemini) et confirmation avant d'enregistrer une liste incomplète.
 
 ### Connexion et protection des données (2.0.31)
 - Espace Parent > Synchronisation : « Se connecter avec Google » (Android et PC) ou un code de connexion (tous les appareils). Le code ne contient plus les identifiants du PC ; il donne accès au compte : à ne partager avec personne.

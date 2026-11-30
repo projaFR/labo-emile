@@ -84,6 +84,18 @@ class GeminiQuotaStore {
     }
   }
 
+  /// Compte les demandes d'un complément de phrases : celles qui ont répondu,
+  /// plus celle qui a échoué avec le message [echec].
+  static Future<UtilisationGeminiJour> enregistrerCompletion({
+    required int appelsRecus,
+    required int jetons,
+    String? echec,
+  }) => enregistrer(
+    appelsAjoutes: appelsRecus + (echec != null ? 1 : 0),
+    jetonsAjoutes: jetons,
+    limiteAtteinte: echec?.contains('Limite gratuite') ?? false,
+  );
+
   static Future<UtilisationGeminiJour> enregistrer({
     int appelsAjoutes = 0,
     int leconsAjoutees = 0,

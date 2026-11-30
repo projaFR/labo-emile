@@ -16,8 +16,7 @@ class LeconHubScreen extends StatefulWidget {
   final int Function() nbARevoir;
 
   /// Lance un parcours : [etapes] = étapes jouées, [complet] = toute la leçon.
-  final Future<void> Function(List<int> etapes, {required bool complet})
-  lancer;
+  final Future<void> Function(List<int> etapes, {required bool complet}) lancer;
   final Memoire? memoire;
 
   /// « Modifier la leçon » (protégé par le code parent).
@@ -78,92 +77,98 @@ class _LeconHubScreenState extends State<LeconHubScreen> {
             ),
         ],
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Text(
-                l.titre,
-                style: const TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w900,
-                  color: LaboPalette.ink,
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text(
+                  l.titre,
+                  style: const TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w900,
+                    color: LaboPalette.ink,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                widget.lecon.matiere,
-                style: const TextStyle(fontSize: 15, color: LaboPalette.muted),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: LinearProgressIndicator(
-                        value: widget.maitrise().clamp(0.0, 1.0),
-                        minHeight: 10,
-                        backgroundColor: Colors.blue.shade100,
-                        valueColor: const AlwaysStoppedAnimation(
-                          LaboPalette.good,
+                const SizedBox(height: 4),
+                Text(
+                  widget.lecon.matiere,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    color: LaboPalette.muted,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: LinearProgressIndicator(
+                          value: widget.maitrise().clamp(0.0, 1.0),
+                          minHeight: 10,
+                          backgroundColor: Colors.blue.shade100,
+                          valueColor: const AlwaysStoppedAnimation(
+                            LaboPalette.good,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
+                    const SizedBox(width: 10),
+                    Text(
+                      "Maîtrise $pct %",
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: LaboPalette.ink,
+                      ),
+                    ),
+                  ],
+                ),
+                if (aRevoir > 0) ...[
+                  const SizedBox(height: 8),
                   Text(
-                    "Maîtrise $pct %",
-                    style: const TextStyle(
+                    "$aRevoir à revoir",
+                    style: TextStyle(
                       fontWeight: FontWeight.bold,
-                      color: LaboPalette.ink,
+                      color: Colors.orange.shade800,
                     ),
                   ),
                 ],
-              ),
-              if (aRevoir > 0) ...[
-                const SizedBox(height: 8),
-                Text(
-                  "$aRevoir à revoir",
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: Colors.orange.shade800,
+                const SizedBox(height: 12),
+                _BandeauBadgeLecon(badge: badge),
+                const SizedBox(height: 16),
+                for (var i = 0; i < 3; i++)
+                  _CarteEtape(
+                    icone: _icones[i],
+                    couleur: _couleurs[i],
+                    nom: kNomsEtapes[i],
+                    disponible: dispo.contains(i),
+                    faite: i < etoiles.length && etoiles[i],
+                    onTap: () => _lancer([i], complet: false),
+                  ),
+                const SizedBox(height: 12),
+                ElevatedButton(
+                  onPressed: dispo.isEmpty
+                      ? null
+                      : () => _lancer(dispo, complet: true),
+                  style: ElevatedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(60),
+                    backgroundColor: LaboPalette.encre,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(30),
+                    ),
+                  ),
+                  child: const Text(
+                    "Faire toute la leçon",
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                   ),
                 ),
               ],
-              const SizedBox(height: 12),
-              _BandeauBadgeLecon(badge: badge),
-              const SizedBox(height: 16),
-              for (var i = 0; i < 3; i++)
-                _CarteEtape(
-                  icone: _icones[i],
-                  couleur: _couleurs[i],
-                  nom: kNomsEtapes[i],
-                  disponible: dispo.contains(i),
-                  faite: i < etoiles.length && etoiles[i],
-                  onTap: () => _lancer([i], complet: false),
-                ),
-              const SizedBox(height: 12),
-              ElevatedButton(
-                onPressed: dispo.isEmpty
-                    ? null
-                    : () => _lancer(dispo, complet: true),
-                style: ElevatedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(60),
-                  backgroundColor: LaboPalette.encre,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(30),
-                  ),
-                ),
-                child: const Text(
-                  "Faire toute la leçon",
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -289,10 +294,14 @@ class _BandeauBadgeLecon extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: debloque ? style.anneau.withValues(alpha: 0.35) : Colors.grey.shade100,
+        color: debloque
+            ? style.anneau.withValues(alpha: 0.35)
+            : Colors.grey.shade100,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: debloque ? style.degrade.last.withValues(alpha: 0.5) : LaboPalette.line,
+          color: debloque
+              ? style.degrade.last.withValues(alpha: 0.5)
+              : LaboPalette.line,
           width: debloque ? 2 : 1.5,
         ),
       ),
