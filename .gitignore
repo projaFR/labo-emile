@@ -49,7 +49,7 @@ captures/
 dist/
 
 # Clés de signature : jamais dans le dépôt (il est public).
-key.properties
+key.properties*
 *.jks
 *.keystore
 *.p12
