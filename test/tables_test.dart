@@ -130,6 +130,25 @@ void main() {
       expect(res.fusionnee.tablesConfig?.tablesApprises, [2, 3]);
 
       expect(_syncBase().toJsonString().contains('tablesConfig'), isFalse);
+      expect(
+        _syncBase(tablesConfig: const ConfigTables())
+            .toJsonString()
+            .contains('tablesConfig'),
+        isFalse,
+      );
+
+      // Effacement explicite avec horodatage plus récent : propagé au sync.
+      const effacee = ConfigTables(
+        tableDuMoment: 0,
+        tablesApprises: [],
+        modifieLe: '2026-12-01T10:00:00Z',
+      );
+      final locEff = _syncBase(tablesConfig: effacee);
+      expect(locEff.toJsonString().contains('tablesConfig'), isTrue);
+      final resEff = fusionnerProgression(locEff, _syncBase(tablesConfig: b));
+      expect(resEff.fusionnee.tablesConfig?.tableDuMoment, 0);
+      expect(resEff.fusionnee.tablesConfig?.tablesApprises, isEmpty);
+      expect(resEff.fusionnee.tablesConfig?.modifieLe, '2026-12-01T10:00:00Z');
     });
 
     test('sauvegarde inclut tables_config_v1 et refuse JSON invalide', () async {

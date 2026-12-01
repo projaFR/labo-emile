@@ -62,6 +62,10 @@ class ConfigTables {
 
   bool get estConfigure => tableDuMoment > 0 || tablesApprises.isNotEmpty;
 
+  /// Vrai si cette configuration doit être écrite localement et synchronisée
+  /// (configurée, ou explicitement effacée avec un horodatage).
+  bool get aSynchroniser => estConfigure || modifieLe.isNotEmpty;
+
   ConfigTables copyWith({
     int? tableDuMoment,
     List<int>? tablesApprises,

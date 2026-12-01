@@ -499,7 +499,7 @@ class ProgressionSync {
       if (corrections.isNotEmpty) 'corrections': correctionsEnJson(corrections),
       if (evalsTriees.isNotEmpty)
         'evaluations': [for (final e in evalsTriees) e.toJson()],
-      if (tablesConfig != null && tablesConfig!.estConfigure)
+      if (tablesConfig != null && tablesConfig!.aSynchroniser)
         'tablesConfig': tablesConfig!.toJson(),
     });
   }

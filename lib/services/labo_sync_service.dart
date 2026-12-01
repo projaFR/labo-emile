@@ -629,7 +629,7 @@ class LaboSyncService extends ChangeNotifier {
       renommages: lireRenommages(prefs.getString(kCleRenommages)),
       corrections: lireCorrections(prefs.getString(kCleCorrections)),
       evaluations: lireEvaluations(prefs.getString(kCleEvaluations)),
-      tablesConfig: cfgTables.estConfigure ? cfgTables : null,
+      tablesConfig: cfgTables.aSynchroniser ? cfgTables : null,
     );
   }
 
@@ -683,7 +683,7 @@ class LaboSyncService extends ChangeNotifier {
     } else {
       await prefs.setString(kCleEvaluations, ecrireEvaluations(p.evaluations));
     }
-    if (p.tablesConfig == null || !p.tablesConfig!.estConfigure) {
+    if (p.tablesConfig == null || !p.tablesConfig!.aSynchroniser) {
       await prefs.remove(kCleConfigTables);
     } else {
       await prefs.setString(kCleConfigTables, p.tablesConfig!.toJsonString());

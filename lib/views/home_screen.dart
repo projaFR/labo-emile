@@ -621,7 +621,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _majConfigTables(ConfigTables c) async {
     setState(() => _configTables = c);
     final prefs = await SharedPreferences.getInstance();
-    if (!c.estConfigure) {
+    if (!c.aSynchroniser) {
       await prefs.remove(kCleConfigTables);
     } else {
       await prefs.setString(kCleConfigTables, c.toJsonString());
