@@ -6,6 +6,7 @@ import '../logic/accueil_logic.dart';
 import '../logic/ce_soir_logic.dart';
 import '../logic/dictee_calendrier.dart';
 import '../logic/memoire.dart';
+import '../logic/tables_logic.dart';
 import '../logic/sauvegarde.dart';
 import '../logic/suivi_parent_logic.dart';
 import '../models/lesson_model.dart';
@@ -49,6 +50,8 @@ class ParentView extends StatefulWidget {
   final Future<void> Function(EvaluationProgramme)? onAjouterEvaluation;
   final Future<void> Function(String id)? onSupprimerEvaluation;
   final Horloge horloge;
+  final ConfigTables? configTables;
+  final Future<void> Function(ConfigTables)? onConfigTablesChanged;
 
   const ParentView({
     super.key,
@@ -69,6 +72,8 @@ class ParentView extends StatefulWidget {
     this.onAjouterEvaluation,
     this.onSupprimerEvaluation,
     this.horloge = DateTime.now,
+    this.configTables,
+    this.onConfigTablesChanged,
   });
 
   @override
@@ -82,6 +87,7 @@ class _ParentViewState extends State<ParentView> {
   String? _cleGemini;
   bool _rechercheMaj = false;
   late List<EvaluationProgramme> _evaluations = List.of(widget.evaluations);
+  late ConfigTables _configTables = widget.configTables ?? const ConfigTables();
 
   @override
   void initState() {
@@ -116,6 +122,19 @@ class _ParentViewState extends State<ParentView> {
           if (e.id != id) e,
       ];
     });
+  }
+
+  Future<void> _majTables({
+    int? tableDuMoment,
+    List<int>? tablesApprises,
+  }) async {
+    final maj = _configTables.copyWith(
+      tableDuMoment: tableDuMoment,
+      tablesApprises: tablesApprises,
+      modifieLe: DateTime.now().toUtc().toIso8601String(),
+    );
+    setState(() => _configTables = maj);
+    await widget.onConfigTablesChanged?.call(maj);
   }
 
   List<Widget> _construireListeEvaluations() {
@@ -892,6 +911,69 @@ class _ParentViewState extends State<ParentView> {
                   icon: const Icon(Icons.add),
                   label: const Text("+ Programmer une évaluation"),
                 ),
+              ),
+            ],
+            if (widget.onConfigTablesChanged != null) ...[
+              const Divider(height: 30),
+              const Text(
+                "✖️ Tables de multiplication",
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: LaboPalette.muted,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                "Table de la semaine :",
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  ChoiceChip(
+                    key: const Key('table_moment_0'),
+                    label: const Text('Aucune'),
+                    selected: _configTables.tableDuMoment == 0,
+                    onSelected: (_) => _majTables(tableDuMoment: 0),
+                  ),
+                  for (final t in kTablesDisponibles)
+                    ChoiceChip(
+                      key: Key('table_moment_$t'),
+                      label: Text('× $t'),
+                      selected: _configTables.tableDuMoment == t,
+                      onSelected: (_) => _majTables(tableDuMoment: t),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                "Tables déjà apprises (révision) :",
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (final t in kTablesDisponibles)
+                    FilterChip(
+                      key: Key('table_apprise_$t'),
+                      label: Text('× $t'),
+                      selected: _configTables.tablesApprises.contains(t),
+                      onSelected: (sel) {
+                        final liste = {..._configTables.tablesApprises};
+                        if (sel) {
+                          liste.add(t);
+                        } else {
+                          liste.remove(t);
+                        }
+                        final triee = liste.toList()..sort();
+                        _majTables(tablesApprises: triee);
+                      },
+                    ),
+                ],
               ),
             ],
             const Divider(height: 30),

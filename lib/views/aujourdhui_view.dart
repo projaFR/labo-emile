@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../logic/accueil_logic.dart';
 import '../logic/ce_soir_logic.dart';
 import '../logic/dictee_logic.dart';
+import '../logic/tables_logic.dart';
 import '../theme.dart';
 import '../widgets/microscope_icon.dart';
 
@@ -34,6 +35,12 @@ class AujourdhuiView extends StatelessWidget {
   final ValueChanged<LeconRef>? onOuvrirLeconEvaluation;
   final int? dureeEstimeeMinutes;
 
+  /// Tables de multiplication du moment.
+  final ConfigTables? configTables;
+  final double maitriseTableDuMoment;
+  final VoidCallback? onLancerTables;
+  final VoidCallback? onOuvrirTables;
+
   const AujourdhuiView({
     super.key,
     required this.diamants,
@@ -53,10 +60,15 @@ class AujourdhuiView extends StatelessWidget {
     this.onReviserEvaluation,
     this.onOuvrirLeconEvaluation,
     this.dureeEstimeeMinutes,
+    this.configTables,
+    this.maitriseTableDuMoment = 0,
+    this.onLancerTables,
+    this.onOuvrirTables,
   });
 
   @override
   Widget build(BuildContext context) {
+    final aTables = configTables != null && configTables!.tableDuMoment > 0;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -87,8 +99,17 @@ class AujourdhuiView extends StatelessWidget {
           ),
           const SizedBox(height: 16),
         ],
+        if (aTables) ...[
+          CarteTables(
+            table: configTables!.tableDuMoment,
+            maitrise: maitriseTableDuMoment,
+            onEntrainer: onLancerTables,
+            onToutes: onOuvrirTables,
+          ),
+          const SizedBox(height: 16),
+        ],
         if (leconDuSoir == null)
-          dictee == null && evaluationsUrgentes.isEmpty
+          dictee == null && evaluationsUrgentes.isEmpty && !aTables
               ? const _CarteVide()
               : const SizedBox.shrink()
         else
@@ -566,6 +587,86 @@ class CarteEvaluation extends StatelessWidget {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Carte « Tables de multiplication » pour la table de la semaine.
+class CarteTables extends StatelessWidget {
+  final int table;
+  final double maitrise;
+  final VoidCallback? onEntrainer;
+  final VoidCallback? onToutes;
+
+  const CarteTables({
+    super.key,
+    required this.table,
+    required this.maitrise,
+    this.onEntrainer,
+    this.onToutes,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final pct = (maitrise * 100).round();
+    return Container(
+      key: const Key('carte_tables_accueil'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.cyan.shade50,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.cyan.shade600, width: 2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '✖️ Tables de multiplication',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+              color: Colors.cyan.shade900,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '✖️ Table de $table',
+            style: const TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.w900,
+              color: LaboPalette.ink,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '🧠 $pct % maîtrisée',
+            style: const TextStyle(fontSize: 14, color: LaboPalette.muted),
+          ),
+          const SizedBox(height: 10),
+          ElevatedButton(
+            key: const Key('lancer_tables'),
+            onPressed: onEntrainer,
+            style: ElevatedButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+              backgroundColor: Colors.cyan.shade800,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(26),
+              ),
+            ),
+            child: const Text(
+              'S\'entraîner',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            ),
+          ),
+          if (onToutes != null)
+            TextButton(
+              key: const Key('toutes_tables'),
+              onPressed: onToutes,
+              child: const Text('Toutes les tables'),
+            ),
         ],
       ),
     );

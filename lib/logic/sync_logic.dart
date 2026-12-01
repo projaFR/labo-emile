@@ -5,6 +5,7 @@ import 'ce_soir_logic.dart';
 import 'edition_logic.dart';
 import 'memoire.dart';
 import 'renommage_logic.dart';
+import 'tables_logic.dart';
 
 /// Logique pure (sans Flutter ni réseau) de synchronisation des leçons et de
 /// la progression d'Émile.
@@ -434,6 +435,9 @@ class ProgressionSync {
   /// Évaluations programmées par le parent (depuis 2.0.33).
   final List<EvaluationProgramme> evaluations;
 
+  /// Configuration des tables de multiplication (depuis 2.0.34).
+  final ConfigTables? tablesConfig;
+
   const ProgressionSync({
     required this.diamants,
     required this.diamantsModifieLe,
@@ -449,6 +453,7 @@ class ProgressionSync {
     this.renommages = const {},
     this.corrections = const {},
     this.evaluations = const [],
+    this.tablesConfig,
   });
 
   String toJsonString() {
@@ -478,6 +483,8 @@ class ProgressionSync {
       if (corrections.isNotEmpty) 'corrections': correctionsEnJson(corrections),
       if (evalsTriees.isNotEmpty)
         'evaluations': [for (final e in evalsTriees) e.toJson()],
+      if (tablesConfig != null && tablesConfig!.estConfigure)
+        'tablesConfig': tablesConfig!.toJson(),
     });
   }
 
@@ -557,6 +564,7 @@ class ProgressionSync {
         renommages: renommagesDepuis(m['renommages']),
         corrections: correctionsDepuis(m['corrections']),
         evaluations: evaluations,
+        tablesConfig: ConfigTables.tryFromJson(m['tablesConfig']),
       );
     } catch (_) {
       return null;
@@ -688,6 +696,7 @@ ProgressionSync appliquerRenommages(
     renommages: renommages,
     corrections: corrections,
     evaluations: evaluations,
+    tablesConfig: p.tablesConfig,
   );
 }
 
@@ -701,8 +710,8 @@ ResultatFusionProgression fusionnerProgression(
   Iterable<LessonModel> leconsBase = const [],
 }) {
   final choix = _choisirProgression(locale, distante, horloge: horloge);
-  // Les renommages et évaluations des deux côtés sont toujours gardés, même
-  // après une remise à zéro.
+  // Les renommages, évaluations et tables des deux côtés sont toujours gardés,
+  // même après une remise à zéro.
   final renommages = fusionnerRenommages(
     locale.renommages,
     distante?.renommages ?? const {},
@@ -714,6 +723,10 @@ ResultatFusionProgression fusionnerProgression(
   final evaluations = fusionnerEvaluations(
     locale.evaluations,
     distante?.evaluations ?? const [],
+  );
+  final tablesConfig = fusionnerConfigTables(
+    locale.tablesConfig,
+    distante?.tablesConfig,
   );
   final base = ProgressionSync(
     diamants: choix.fusionnee.diamants,
@@ -730,6 +743,7 @@ ResultatFusionProgression fusionnerProgression(
     renommages: choix.fusionnee.renommages,
     corrections: choix.fusionnee.corrections,
     evaluations: evaluations,
+    tablesConfig: tablesConfig,
   );
   final fusionnee = (renommages.isEmpty && corrections.isEmpty)
       ? base

@@ -10,6 +10,7 @@ import '../logic/ce_soir_logic.dart';
 import '../logic/edition_logic.dart';
 import '../logic/renommage_logic.dart';
 import '../logic/sync_logic.dart';
+import '../logic/tables_logic.dart';
 import '../models/lesson_model.dart';
 import 'google_connexion.dart';
 import 'labo_firebase_auth.dart';
@@ -610,6 +611,7 @@ class LaboSyncService extends ChangeNotifier {
       }
     }
 
+    final cfgTables = ConfigTables.lire(prefs.getString(kCleConfigTables));
     return ProgressionSync(
       diamants: prefs.getInt('emile_diamonds') ?? 0,
       diamantsModifieLe: meta.diamantsModifieLe,
@@ -627,6 +629,7 @@ class LaboSyncService extends ChangeNotifier {
       renommages: lireRenommages(prefs.getString(kCleRenommages)),
       corrections: lireCorrections(prefs.getString(kCleCorrections)),
       evaluations: lireEvaluations(prefs.getString(kCleEvaluations)),
+      tablesConfig: cfgTables.estConfigure ? cfgTables : null,
     );
   }
 
@@ -679,6 +682,11 @@ class LaboSyncService extends ChangeNotifier {
       await prefs.remove(kCleEvaluations);
     } else {
       await prefs.setString(kCleEvaluations, ecrireEvaluations(p.evaluations));
+    }
+    if (p.tablesConfig == null || !p.tablesConfig!.estConfigure) {
+      await prefs.remove(kCleConfigTables);
+    } else {
+      await prefs.setString(kCleConfigTables, p.tablesConfig!.toJsonString());
     }
 
     await prefs.setString(MemoireService.kCle, p.memoireJson);

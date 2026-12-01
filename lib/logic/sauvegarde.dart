@@ -4,6 +4,7 @@ import '../models/lesson_model.dart';
 import 'accueil_logic.dart';
 import 'ce_soir_logic.dart';
 import 'memoire.dart';
+import 'tables_logic.dart';
 
 /// Sauvegarde / restauration locale de la progression (texte JSON).
 ///
@@ -37,6 +38,7 @@ const Map<String, _Type> _clesFixes = {
   'renommages_lecons_v1': _Type.texte,
   'corrections_questions_v1': _Type.texte,
   kCleEvaluations: _Type.texte,
+  kCleConfigTables: _Type.texte,
 };
 
 /// (préfixe ou suffixe, type) des clés dont le nom contient un titre de leçon.
@@ -155,6 +157,17 @@ SauvegardeValide validerSauvegarde(String texte) {
     } catch (_) {
       throw const FormatException(
         "Les évaluations de la sauvegarde sont illisibles.",
+      );
+    }
+  }
+  final tablesRaw = valeurs[kCleConfigTables] as String?;
+  if (tablesRaw != null) {
+    try {
+      final decoded = jsonDecode(tablesRaw);
+      if (decoded is! Map) throw const FormatException('map');
+    } catch (_) {
+      throw const FormatException(
+        "La configuration des tables de la sauvegarde est illisible.",
       );
     }
   }

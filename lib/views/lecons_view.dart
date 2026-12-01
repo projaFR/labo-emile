@@ -24,6 +24,8 @@ class LeconsView extends StatefulWidget {
   final bool syncConfiguree;
   final bool syncEnCours;
   final String niveauActif;
+  final VoidCallback? onOuvrirTables;
+  final double? maitriseTables;
 
   const LeconsView({
     super.key,
@@ -42,6 +44,8 @@ class LeconsView extends StatefulWidget {
     this.syncConfiguree = false,
     this.syncEnCours = false,
     this.niveauActif = 'CE2',
+    this.onOuvrirTables,
+    this.maitriseTables,
   });
 
   @override
@@ -189,6 +193,31 @@ class _LeconsViewState extends State<LeconsView> {
             foregroundColor: Colors.white,
           ),
         ),
+        if (widget.onOuvrirTables != null) ...[
+          const SizedBox(height: 10),
+          Card(
+            key: const Key('ouvrir_tables'),
+            color: Colors.cyan.shade50,
+            child: ListTile(
+              onTap: widget.onOuvrirTables,
+              leading: const Text('✖️', style: TextStyle(fontSize: 24)),
+              title: const Text(
+                'Tables de multiplication',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: LaboPalette.ink,
+                ),
+              ),
+              subtitle: Text(
+                widget.maitriseTables == null
+                    ? 'Tables de 2 à 10'
+                    : 'Tables apprises · ${(widget.maitriseTables! * 100).round()} % maîtrisées',
+                style: const TextStyle(fontSize: 12),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         Wrap(
           spacing: 8,

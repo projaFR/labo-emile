@@ -13,6 +13,7 @@ import '../logic/memoire.dart';
 import '../logic/parcours_logic.dart';
 import '../logic/renommage_logic.dart';
 import '../logic/seance_logic.dart';
+import '../logic/tables_logic.dart';
 import '../logic/trophees_logic.dart';
 import '../models/lesson_model.dart';
 import '../services/labo_sync_service.dart';
@@ -40,6 +41,8 @@ import 'parcours_screen.dart';
 import 'parent_view.dart';
 import 'pin_gate.dart';
 import 'revision_view.dart';
+import 'tables_hub_screen.dart';
+import 'tables_seance_screen.dart';
 import 'trophees_view.dart';
 
 /// Conteneur de navigation : Aujourd'hui / Leçons / Trophées.
@@ -78,6 +81,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Dictées : clés des mots déjà découverts, par titre.
   final Map<String, Set<String>> _motsVus = {};
   List<EvaluationProgramme> _evaluations = [];
+  ConfigTables _configTables = const ConfigTables();
   late final Voix _voix = widget.voix ?? creerVoix();
 
   // Copie indépendante de la base initiale — évite de polluer InitialDatabase.data
@@ -244,6 +248,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _derniereImportee = prefs.getString('derniere_lecon_importee');
       _totalDiamonds = prefs.getInt('emile_diamonds') ?? 0;
       _evaluations = lireEvaluations(prefs.getString(kCleEvaluations));
+      _configTables = ConfigTables.lire(prefs.getString(kCleConfigTables));
       _database.forEach((matiere, lessons) {
         for (var l in lessons) {
           final etoiles = [
@@ -278,6 +283,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _lessonsRewards.clear();
     _motsVus.clear();
     _evaluations = [];
+    _configTables = const ConfigTables();
     // Sans attente quand c'est possible : personne ne doit voir (ni
     // enregistrer) des leçons à moitié relues.
     final prefs = _prefs;
@@ -610,6 +616,66 @@ class _HomeScreenState extends State<HomeScreen> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(kCleEvaluations, ecrireEvaluations(maj));
     LaboSyncService().signalerChangementLocal();
+  }
+
+  Future<void> _majConfigTables(ConfigTables c) async {
+    setState(() => _configTables = c);
+    final prefs = await SharedPreferences.getInstance();
+    if (!c.estConfigure) {
+      await prefs.remove(kCleConfigTables);
+    } else {
+      await prefs.setString(kCleConfigTables, c.toJsonString());
+    }
+    LaboSyncService().signalerChangementLocal();
+  }
+
+  void _lancerTablesDuSoir() {
+    final moment = _configTables.tableDuMoment;
+    if (moment <= 0 || _navParcours) return;
+    final questions = composerSeanceTables(
+      tablesPrincipales: [moment],
+      tablesRevision: _configTables.tablesApprises,
+      memoire: _memoire,
+    );
+    if (questions.isEmpty) return;
+    _navParcours = true;
+    Navigator.of(context)
+        .push(
+          RouteRapide(
+            builder: (_) => TablesSeanceScreen(
+              titre: 'Table de $moment',
+              questions: questions,
+              confetti: _confettiController,
+              onSuccess: () => _handleSuccess(1),
+              onFailure: _handleFailure,
+            ),
+          ),
+        )
+        .then((_) {
+          _navParcours = false;
+          if (mounted) setState(() {});
+        });
+  }
+
+  void _ouvrirTablesHub() {
+    if (_navEnCours) return;
+    _navEnCours = true;
+    Navigator.of(context)
+        .push(
+          RouteRapide(
+            builder: (_) => TablesHubScreen(
+              config: _configTables,
+              memoire: () => _memoire,
+              confetti: _confettiController,
+              onSuccess: () => _handleSuccess(1),
+              onFailure: _handleFailure,
+            ),
+          ),
+        )
+        .then((_) {
+          _navEnCours = false;
+          if (mounted) setState(() {});
+        });
   }
 
   /// « Réviser quand même » : les 12 questions les plus faibles, sans diamants.
@@ -1384,6 +1450,8 @@ class _HomeScreenState extends State<HomeScreen> {
         onAjouterEvaluation: _ajouterEvaluation,
         onSupprimerEvaluation: _supprimerEvaluation,
         horloge: widget.horloge,
+        configTables: _configTables,
+        onConfigTablesChanged: _majConfigTables,
       ),
     );
   }
@@ -1430,7 +1498,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final programme = construireProgrammeCeSoir(
           evaluationsUrgentes: urgentes,
           aDictee: dictee != null,
-          aTables: false,
+          aTables: _configTables.tableDuMoment > 0,
           aAnglais: false,
           aLecon: soir != null,
           leconTerminee: nombreEtapesFaites(etoilesSoir) >= 3,
@@ -1460,6 +1528,12 @@ class _HomeScreenState extends State<HomeScreen> {
           onReviserEvaluation: _ouvrirRevisionEvaluation,
           onOuvrirLeconEvaluation: _ouvrirHub,
           dureeEstimeeMinutes: programme.dureeEstimeeMinutes,
+          configTables: _configTables,
+          maitriseTableDuMoment: _configTables.tableDuMoment > 0
+              ? maitriseTable(_memoire, _configTables.tableDuMoment)
+              : 0,
+          onLancerTables: _lancerTablesDuSoir,
+          onOuvrirTables: _ouvrirTablesHub,
         );
       case 1:
         final sync = LaboSyncService();
@@ -1480,6 +1554,10 @@ class _HomeScreenState extends State<HomeScreen> {
           syncConfiguree: sync.estConfigure,
           syncEnCours: sync.etat == EtatSyncLabo.synchronisation,
           onSynchroniser: _synchroniserDepuisListe,
+          onOuvrirTables: _ouvrirTablesHub,
+          maitriseTables: _configTables.tablesApprises.isEmpty
+              ? null
+              : maitriseGlobaleTables(_memoire, _configTables.tablesApprises),
         );
       default:
         final toutes = _toutes;
