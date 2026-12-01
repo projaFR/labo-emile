@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'memoire.dart';
+import 'trophees_logic.dart';
 
 /// Clé SharedPreferences de la configuration des tables (table du moment +
 /// tables apprises).
@@ -41,6 +42,60 @@ double maitriseGlobaleTables(Memoire memoire, Iterable<int> tables) {
       if (kTablesDisponibles.contains(t)) ...clesPourTable(t),
   };
   return memoire.partClesEnBoiteAuMoins(cles, kBoiteMaitrisee);
+}
+
+/// Palier de médaille d'une table de multiplication (2 à 10) :
+/// - Verrouillé : moins de 8 calculs sur 10 réussis au moins une fois
+/// - Bronze : >= 80 % réussis dès la 1re séance (boîte >= 2 ou reps > ratees)
+/// - Argent : >= 50 % revus un autre jour (boîte >= 2)
+/// - Or : >= 50 % maîtrisés (boîte >= 3)
+/// - Diamant : >= 85 % maîtrisés (boîte >= 3)
+NiveauBadge niveauBadgeTable(Memoire memoire, int table) {
+  final cles = clesPourTable(table);
+  var reussies = 0;
+  for (final c in cles) {
+    final e = memoire.etat(c);
+    if (e != null && (e.boite >= 2 || e.reps > e.ratees)) {
+      reussies++;
+    }
+  }
+  final partReussies = reussies / cles.length;
+  if (partReussies < 0.80) return NiveauBadge.verrouille;
+  final partRevues = memoire.partClesEnBoiteAuMoins(cles, 2);
+  final partMaitrise = memoire.partClesEnBoiteAuMoins(cles, kBoiteMaitrisee);
+  if (partMaitrise >= 0.85) return NiveauBadge.diamant;
+  if (partMaitrise >= 0.50) return NiveauBadge.or;
+  if (partRevues >= 0.50) return NiveauBadge.argent;
+  return NiveauBadge.bronze;
+}
+
+/// Libellé lisible d'un palier de médaille pour une table.
+String libellePalierTable(NiveauBadge niveau) => switch (niveau) {
+  NiveauBadge.verrouille => 'À découvrir',
+  NiveauBadge.bronze => 'Bronze',
+  NiveauBadge.argent => 'Argent',
+  NiveauBadge.or => 'Or',
+  NiveauBadge.diamant => 'Diamant',
+};
+
+/// Résumé court des tables affiché dans « Mes leçons ».
+String libelleResumeTables(Memoire memoire, ConfigTables config) {
+  if (config.tableDuMoment > 0) {
+    final palier = libellePalierTable(
+      niveauBadgeTable(memoire, config.tableDuMoment),
+    );
+    return 'Table de ${config.tableDuMoment} · $palier';
+  }
+  var debloques = 0;
+  for (final t in kTablesDisponibles) {
+    if (niveauBadgeTable(memoire, t) != NiveauBadge.verrouille) {
+      debloques++;
+    }
+  }
+  if (debloques > 0) {
+    return '$debloques/${kTablesDisponibles.length} médailles (Bronze → Diamant)';
+  }
+  return 'Tables de 2 à 10 · Bronze → Diamant';
 }
 
 /// Réglage parent des tables : table de la semaine et tables déjà apprises.

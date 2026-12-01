@@ -7,6 +7,7 @@ import 'package:myapp/logic/memoire.dart';
 import 'package:myapp/logic/sauvegarde.dart';
 import 'package:myapp/logic/sync_logic.dart';
 import 'package:myapp/logic/tables_logic.dart';
+import 'package:myapp/logic/trophees_logic.dart';
 import 'package:myapp/services/memoire_service.dart';
 import 'package:myapp/services/questions_masquees_service.dart';
 import 'package:myapp/services/settings_service.dart';
@@ -103,6 +104,67 @@ void main() {
       expect(indiceTable(9, 6), contains('10 × 6'));
       expect(indiceTable(10, 8), contains('0 à la fin'));
       expect(indiceTable(7, 6), contains('7 × 5 = 35'));
+    });
+
+    test('niveauBadgeTable évolue de Verrouillé à Diamant et libelleResumeTables', () {
+      var now = DateTime(2026, 12, 1);
+      final mem = Memoire(horloge: () => now);
+      expect(niveauBadgeTable(mem, 6), NiveauBadge.verrouille);
+      expect(
+        libelleResumeTables(mem, const ConfigTables()),
+        'Tables de 2 à 10 · Bronze → Diamant',
+      );
+      expect(
+        libelleResumeTables(mem, const ConfigTables(tableDuMoment: 6)),
+        'Table de 6 · À découvrir',
+      );
+
+      // Ratés ne débloquent pas le Bronze
+      for (var i = 1; i <= 10; i++) {
+        mem.enregistrer(cleFaitTable(6, i), Resultat.rate);
+      }
+      expect(niveauBadgeTable(mem, 6), NiveauBadge.verrouille);
+
+      // 7 réussis sur 10 -> encore verrouillé ; 8e réussi -> Bronze dès le 1er jour
+      final mem2 = Memoire(horloge: () => now);
+      for (var i = 1; i <= 7; i++) {
+        mem2.enregistrer(cleFaitTable(6, i), Resultat.premierCoup);
+      }
+      expect(niveauBadgeTable(mem2, 6), NiveauBadge.verrouille);
+      mem2.enregistrer(cleFaitTable(6, 8), Resultat.premierCoup);
+      expect(niveauBadgeTable(mem2, 6), NiveauBadge.bronze);
+      expect(
+        libelleResumeTables(mem2, const ConfigTables(tableDuMoment: 6)),
+        'Table de 6 · Bronze',
+      );
+
+      // 5/10 revus un autre jour -> Argent
+      now = now.add(const Duration(days: 2));
+      for (var i = 1; i <= 5; i++) {
+        mem2.enregistrer(cleFaitTable(6, i), Resultat.premierCoup);
+      }
+      expect(niveauBadgeTable(mem2, 6), NiveauBadge.argent);
+
+      // 5/10 en boîte 3 -> Or
+      now = now.add(const Duration(days: 3));
+      for (var i = 1; i <= 5; i++) {
+        mem2.enregistrer(cleFaitTable(6, i), Resultat.premierCoup);
+      }
+      expect(niveauBadgeTable(mem2, 6), NiveauBadge.or);
+
+      // 9/10 en boîte 3 -> Diamant
+      for (var i = 6; i <= 10; i++) {
+        mem2.enregistrer(cleFaitTable(6, i), Resultat.premierCoup);
+      }
+      now = now.add(const Duration(days: 3));
+      for (var i = 6; i <= 9; i++) {
+        mem2.enregistrer(cleFaitTable(6, i), Resultat.premierCoup);
+      }
+      now = now.add(const Duration(days: 3));
+      for (var i = 6; i <= 9; i++) {
+        mem2.enregistrer(cleFaitTable(6, i), Resultat.premierCoup);
+      }
+      expect(niveauBadgeTable(mem2, 6), NiveauBadge.diamant);
     });
   });
 

@@ -11,6 +11,7 @@ import '../services/memoire_service.dart';
 import '../services/sound_service.dart';
 import '../theme.dart';
 import '../widgets/confetti_couche.dart';
+import '../widgets/pave_maths.dart';
 
 /// Séance d'entraînement aux tables de multiplication (pavé numérique intégré +
 /// clavier physique, 2 essais avec indice, chrono facultatif sans pénalité).
@@ -385,86 +386,14 @@ class _TablesSeanceScreenState extends State<TablesSeanceScreen> {
             ),
           )
         else
-          _paveNumerique(),
-      ],
-    );
-  }
-
-  Widget _paveNumerique() {
-    Widget touche(String chiffre) => Expanded(
-      child: Padding(
-        padding: const EdgeInsets.all(4),
-        child: ElevatedButton(
-          key: Key('touche_$chiffre'),
-          onPressed: () => _ajouterChiffre(chiffre),
-          style: ElevatedButton.styleFrom(
-            minimumSize: const Size.fromHeight(56),
-            backgroundColor: Colors.white,
-            foregroundColor: LaboPalette.ink,
-            elevation: 1,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: const BorderSide(color: LaboPalette.line),
-            ),
+          PaveMaths(
+            onTouche: _ajouterChiffre,
+            onEffacer: _effacerChiffre,
+            onValider: _saisie.isEmpty ? null : _valider,
+            effacerActif: _saisie.isNotEmpty,
+            cleValider: const Key('table_valider'),
+            afficherSignesMaths: false,
           ),
-          child: Text(
-            chiffre,
-            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
-          ),
-        ),
-      ),
-    );
-
-    return Column(
-      children: [
-        for (final ligne in const [
-          ['1', '2', '3'],
-          ['4', '5', '6'],
-          ['7', '8', '9'],
-        ])
-          Row(children: [for (final c in ligne) touche(c)]),
-        Row(
-          children: [
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(4),
-                child: OutlinedButton(
-                  key: const Key('touche_effacer'),
-                  onPressed: _saisie.isEmpty ? null : _effacerChiffre,
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(56),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                  child: const Text('⌫', style: TextStyle(fontSize: 22)),
-                ),
-              ),
-            ),
-            touche('0'),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(4),
-                child: ElevatedButton(
-                  key: const Key('table_valider'),
-                  onPressed: _saisie.isEmpty ? null : _valider,
-                  style: ElevatedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(56),
-                    backgroundColor: LaboPalette.encre,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                  child: const Text(
-                    'Valider',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
       ],
     );
   }

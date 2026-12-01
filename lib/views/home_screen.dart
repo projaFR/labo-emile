@@ -14,6 +14,7 @@ import '../logic/parcours_logic.dart';
 import '../logic/renommage_logic.dart';
 import '../logic/seance_logic.dart';
 import '../logic/tables_logic.dart';
+import '../logic/tri_lecons_logic.dart';
 import '../logic/trophees_logic.dart';
 import '../models/lesson_model.dart';
 import '../services/labo_sync_service.dart';
@@ -1166,47 +1167,50 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _importer(String matiere, LessonModel newLesson) async {
+    final lecon = newLesson.dateAjout == null
+        ? newLesson.copyWith(dateAjout: DateTime.now().toUtc().toIso8601String())
+        : newLesson;
     // Même titre sous une autre matière : l'ancien document de synchro doit
     // disparaître, sinon il reviendrait.
     final deplacees = [
       for (final r in _toutes)
-        if (r.lecon.titre == newLesson.titre &&
+        if (r.lecon.titre == lecon.titre &&
             r.matiere != matiere &&
             !_leconsDeBase.contains(r.lecon))
           r.matiere,
     ];
     for (final m in deplacees) {
-      LaboSyncService().signalerSuppressionLecon(m, newLesson.titre);
+      LaboSyncService().signalerSuppressionLecon(m, lecon.titre);
     }
     setState(() {
       _cacheQuestions = null;
       // Si une leçon du même titre existe déjà, on la remplace proprement
       // tout en conservant ses étoiles et son badge existants.
       for (final m in _database.keys.toList()) {
-        _database[m]!.removeWhere((l) => l.titre == newLesson.titre);
+        _database[m]!.removeWhere((l) => l.titre == lecon.titre);
         if (_database[m]!.isEmpty) _database.remove(m);
       }
       if (!_database.containsKey(matiere)) _database[matiere] = [];
-      _database[matiere]!.add(newLesson);
+      _database[matiere]!.add(lecon);
       // Une dictée a sa propre carte : elle ne change pas la leçon du soir.
-      if (!newLesson.estDictee) _derniereImportee = newLesson.titre;
-      if (newLesson.estDictee) _motsVus.putIfAbsent(newLesson.titre, () => {});
-      _lessonsRewards.putIfAbsent(newLesson.titre, () => [false, false, false]);
+      if (!lecon.estDictee) _derniereImportee = lecon.titre;
+      if (lecon.estDictee) _motsVus.putIfAbsent(lecon.titre, () => {});
+      _lessonsRewards.putIfAbsent(lecon.titre, () => [false, false, false]);
     });
     final prefs = await SharedPreferences.getInstance();
-    final titre = newLesson.titre;
-    if (!newLesson.estDictee) {
+    final titre = lecon.titre;
+    if (!lecon.estDictee) {
       await prefs.setString('derniere_lecon_importee', titre);
     }
     await _noterBaseRetiree(prefs, titre);
     await _annulerRenommage(prefs, titre);
     await _noterCorrections(
       prefs,
-      clesDesLecons([newLesson]),
+      clesDesLecons([lecon]),
       const [],
       DateTime.now().toUtc().toIso8601String(),
     );
-    _relireProgression(prefs, newLesson);
+    _relireProgression(prefs, lecon);
     await _saveCustomLessons();
     LaboSyncService().signalerChangementLocal(
       matiereAjoutee: matiere,
@@ -1556,6 +1560,9 @@ class _HomeScreenState extends State<HomeScreen> {
           maitriseTableDuMoment: _configTables.tableDuMoment > 0
               ? maitriseTable(_memoire, _configTables.tableDuMoment)
               : 0,
+          niveauTableDuMoment: _configTables.tableDuMoment > 0
+              ? niveauBadgeTable(_memoire, _configTables.tableDuMoment)
+              : NiveauBadge.verrouille,
           onLancerTables: _lancerTablesDuSoir,
           onOuvrirTables: _ouvrirTablesHub,
         );
@@ -1582,6 +1589,12 @@ class _HomeScreenState extends State<HomeScreen> {
           maitriseTables: _configTables.tablesApprises.isEmpty
               ? null
               : maitriseGlobaleTables(_memoire, _configTables.tablesApprises),
+          resumeTables: libelleResumeTables(_memoire, _configTables),
+          triActif: TriLecons.depuisCode(SettingsService().triLecons),
+          onTri: (t) {
+            unawaited(SettingsService().setTriLecons(t.code));
+            setState(() {});
+          },
         );
       default:
         final toutes = _toutes;

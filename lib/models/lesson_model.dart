@@ -1,3 +1,4 @@
+import '../logic/pave_maths_logic.dart';
 import '../logic/texte_maths.dart';
 
 // ✅ FIX : Ajout d'un enum ExerciseType pour distinguer clairement les 3 modes
@@ -19,6 +20,9 @@ class LessonModel {
   /// Code de la fiche (ex. « Num4 », « G6 »). Facultatif.
   final String? code;
 
+  /// Date d'ajout de la leçon (ISO-8601 UTC ou AAAA-MM-JJ). Facultatif.
+  final String? dateAjout;
+
   /// Présent seulement pour une dictée de la semaine (ajout facultatif du
   /// format : les leçons ordinaires n'ont pas ce champ).
   final DicteeModel? dictee;
@@ -31,6 +35,7 @@ class LessonModel {
     this.niveau = 'CE2',
     this.succes,
     this.code,
+    this.dateAjout,
     this.dictee,
     required this.astuces,
     required this.exercices,
@@ -44,6 +49,7 @@ class LessonModel {
     String? titre,
     String? niveau,
     String? code,
+    String? dateAjout,
     DicteeModel? dictee,
     List<ExerciseModel>? exercices,
   }) => LessonModel(
@@ -51,6 +57,7 @@ class LessonModel {
     niveau: niveau ?? this.niveau,
     succes: succes,
     code: code == null ? this.code : _texteOuNull(code),
+    dateAjout: dateAjout ?? this.dateAjout,
     dictee: dictee ?? this.dictee,
     astuces: astuces,
     exercices: exercices ?? this.exercices,
@@ -63,6 +70,8 @@ class LessonModel {
       'niveau': niveau.trim(),
     if (succes != null && succes!.trim().isNotEmpty) 'succes': succes!.trim(),
     if (code != null && code!.trim().isNotEmpty) 'code': code!.trim(),
+    if (dateAjout != null && dateAjout!.trim().isNotEmpty)
+      'dateAjout': dateAjout!.trim(),
     'astuces': astuces.map((a) => a.toJson()).toList(),
     'exercices': exercices.map((e) => e.toJson()).toList(),
     'quiz': quiz.map((q) => q.toJson()).toList(),
@@ -83,6 +92,7 @@ class LessonModel {
       niveau: niveau,
       succes: succes,
       code: _texteOuNull(json['code']),
+      dateAjout: _texteOuNull(json['dateAjout']),
       dictee: DicteeModel.tryFromJson(json['dictee']),
       astuces: (json['astuces'] as List)
           .map((a) => FlashcardModel.fromJson(a as Map<String, dynamic>))
@@ -153,13 +163,16 @@ class ExerciseModel {
   }
 
   /// Vrai si la réponse attendue est un mot/texte (clavier texte, comparaison
-  /// insensible à la casse) plutôt qu'un nombre.
+  /// insensible à la casse) plutôt qu'un nombre ou une expression mathématique.
   bool get estSaisieMot {
     if (typeExplicite == 'saisieMot') return true;
     if (type != ExerciseType.singleInput) return false;
-    final t = texteAffiche(reponseAttendue).trim().replaceAll(',', '.');
-    return t.isNotEmpty && num.tryParse(t) == null;
+    final t = texteAffiche(reponseAttendue).trim();
+    return t.isNotEmpty && !estReponseMathematique(t);
   }
+
+  /// Vrai si cet exercice utilise le pavé numérique / mathématique.
+  bool get utilisePaveMaths => exerciceUtilisePaveMaths(this);
 
   Map<String, dynamic> toJson() => {
     'question': question,

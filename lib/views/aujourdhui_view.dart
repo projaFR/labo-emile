@@ -3,7 +3,9 @@ import '../logic/accueil_logic.dart';
 import '../logic/ce_soir_logic.dart';
 import '../logic/dictee_logic.dart';
 import '../logic/tables_logic.dart';
+import '../logic/trophees_logic.dart';
 import '../theme.dart';
+import '../widgets/badge_rond.dart';
 import '../widgets/microscope_icon.dart';
 
 /// Accueil « Aujourd'hui » : que fait Émile ce soir ?
@@ -38,6 +40,7 @@ class AujourdhuiView extends StatelessWidget {
   /// Tables de multiplication du moment.
   final ConfigTables? configTables;
   final double maitriseTableDuMoment;
+  final NiveauBadge niveauTableDuMoment;
   final VoidCallback? onLancerTables;
   final VoidCallback? onOuvrirTables;
 
@@ -69,6 +72,7 @@ class AujourdhuiView extends StatelessWidget {
     this.dureeEstimeeMinutes,
     this.configTables,
     this.maitriseTableDuMoment = 0,
+    this.niveauTableDuMoment = NiveauBadge.verrouille,
     this.onLancerTables,
     this.onOuvrirTables,
     this.anglais,
@@ -126,6 +130,7 @@ class AujourdhuiView extends StatelessWidget {
           CarteTables(
             table: configTables!.tableDuMoment,
             maitrise: maitriseTableDuMoment,
+            niveau: niveauTableDuMoment,
             onEntrainer: onLancerTables,
             onToutes: onOuvrirTables,
           ),
@@ -623,20 +628,21 @@ class CarteEvaluation extends StatelessWidget {
 class CarteTables extends StatelessWidget {
   final int table;
   final double maitrise;
+  final NiveauBadge niveau;
   final VoidCallback? onEntrainer;
   final VoidCallback? onToutes;
 
   const CarteTables({
     super.key,
     required this.table,
-    required this.maitrise,
+    this.maitrise = 0,
+    this.niveau = NiveauBadge.verrouille,
     this.onEntrainer,
     this.onToutes,
   });
 
   @override
   Widget build(BuildContext context) {
-    final pct = (maitrise * 100).round();
     return Container(
       key: const Key('carte_tables_accueil'),
       padding: const EdgeInsets.all(16),
@@ -665,12 +671,12 @@ class CarteTables extends StatelessWidget {
               color: LaboPalette.ink,
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            '🧠 $pct % maîtrisée',
-            style: const TextStyle(fontSize: 14, color: LaboPalette.muted),
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: PastilleMedaille(niveau: niveau),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           ElevatedButton(
             key: const Key('lancer_tables'),
             onPressed: onEntrainer,

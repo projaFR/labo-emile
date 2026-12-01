@@ -124,42 +124,61 @@ class BadgeRond extends StatelessWidget {
           Positioned(
             right: -2,
             bottom: -2,
-            child: Container(
-              width: taillePastille,
-              height: taillePastille,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: style.pastille,
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 1.5),
-              ),
-              child: _contenuPastille(taillePastille),
+            child: _PastillePalierRonde(
+              niveau: niveau,
+              style: style,
+              taille: taillePastille,
             ),
           ),
         ],
       ),
     );
   }
+}
 
-  Widget _contenuPastille(double taille) {
-    return switch (niveau) {
-      NiveauBadge.verrouille => Icon(
-        Icons.lock,
-        size: taille * 0.56,
-        color: Colors.white,
+class _PastillePalierRonde extends StatelessWidget {
+  final NiveauBadge niveau;
+  final StyleNiveauBadge style;
+  final double taille;
+
+  const _PastillePalierRonde({
+    required this.niveau,
+    required this.style,
+    required this.taille,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: taille,
+      height: taille,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: style.pastille,
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white, width: 1.5),
       ),
-      NiveauBadge.diamant => Icon(
-        Icons.diamond,
-        size: taille * 0.58,
-        color: LaboPalette.or,
-      ),
-      NiveauBadge.bronze => _chiffre('I', taille),
-      NiveauBadge.argent => _chiffre('II', taille),
-      NiveauBadge.or => _chiffre('III', taille),
-    };
+      child: _contenu(),
+    );
   }
 
-  Widget _chiffre(String texte, double taille) => Text(
+  Widget _contenu() => switch (niveau) {
+    NiveauBadge.verrouille => Icon(
+      Icons.lock,
+      size: taille * 0.56,
+      color: Colors.white,
+    ),
+    NiveauBadge.diamant => Icon(
+      Icons.diamond,
+      size: taille * 0.58,
+      color: LaboPalette.or,
+    ),
+    NiveauBadge.bronze => _chiffre('I'),
+    NiveauBadge.argent => _chiffre('II'),
+    NiveauBadge.or => _chiffre('III'),
+  };
+
+  Widget _chiffre(String texte) => Text(
     texte,
     style: TextStyle(
       color: Colors.white,
@@ -168,4 +187,134 @@ class BadgeRond extends StatelessWidget {
       height: 1.0,
     ),
   );
+}
+
+/// Pilule affichant le palier d'une table ou d'un badge (À découvrir / Bronze /
+/// Argent / Or / Diamant).
+class PastilleMedaille extends StatelessWidget {
+  final NiveauBadge niveau;
+  final String? libelleVerrouille;
+
+  const PastilleMedaille({
+    super.key,
+    required this.niveau,
+    this.libelleVerrouille,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final style = styleNiveauBadge(niveau);
+    final texte = niveau == NiveauBadge.verrouille
+        ? (libelleVerrouille ?? 'À découvrir')
+        : niveau.libelle;
+    final icone = switch (niveau) {
+      NiveauBadge.verrouille => Icons.lock_outline,
+      NiveauBadge.diamant => Icons.diamond,
+      _ => Icons.workspace_premium,
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: niveau == NiveauBadge.verrouille
+            ? Colors.grey.shade200
+            : style.degrade.first.withValues(alpha: 0.22),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: style.pastille.withValues(alpha: 0.45)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icone, size: 14, color: style.pastille),
+          const SizedBox(width: 5),
+          Text(
+            texte,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+              color: style.pastille,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Médaillon circulaire pour une table de multiplication (`×2` à `×10`) avec
+/// le même système Bronze / Argent / Or / Diamant que les badges de leçons.
+class MedailleTable extends StatelessWidget {
+  final int table;
+  final NiveauBadge niveau;
+  final double diametre;
+
+  const MedailleTable({
+    super.key,
+    required this.table,
+    required this.niveau,
+    this.diametre = 52,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final style = styleNiveauBadge(niveau);
+    final debloque = niveau != NiveauBadge.verrouille;
+    final taillePastille = (diametre * 0.34).clamp(15.0, 22.0);
+    return SizedBox(
+      width: diametre,
+      height: diametre,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            width: diametre,
+            height: diametre,
+            padding: EdgeInsets.all((diametre * 0.06).clamp(2.0, 4.0)),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: style.anneau,
+              boxShadow: debloque
+                  ? [
+                      BoxShadow(
+                        color: style.degrade.last.withValues(alpha: 0.35),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Container(
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: style.degrade,
+                ),
+              ),
+              child: Text(
+                '×$table',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: style.icone,
+                  fontSize: diametre * 0.34,
+                  fontWeight: FontWeight.w900,
+                  height: 1.0,
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            right: -2,
+            bottom: -2,
+            child: _PastillePalierRonde(
+              niveau: niveau,
+              style: style,
+              taille: taillePastille,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

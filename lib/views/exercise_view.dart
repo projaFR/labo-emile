@@ -1,7 +1,10 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../widgets/pave_maths.dart';
 import '../widgets/texte_maths_widget.dart';
+import '../logic/pave_maths_logic.dart';
 import '../logic/texte_maths.dart';
 import '../theme.dart';
 import '../logic/parcours_logic.dart';
@@ -80,6 +83,8 @@ class _ExerciseViewState extends State<ExerciseView> {
   // ── Trous numériques ──────────────────────────────────────────────────────
   final List<TextEditingController> _controllers = [];
   final List<FocusNode> _focusNodes = [];
+  final FocusNode _clavierMathFocus = FocusNode();
+  int _activeMathField = 0;
 
   // ── QCM ───────────────────────────────────────────────────────────────────
   List<String> _selectedOptions = [];
@@ -123,6 +128,7 @@ class _ExerciseViewState extends State<ExerciseView> {
   @override
   void dispose() {
     _lignesAssocNotif.dispose();
+    _clavierMathFocus.dispose();
     _disposeInputs();
     super.dispose();
   }
@@ -229,6 +235,7 @@ class _ExerciseViewState extends State<ExerciseView> {
     _attempt = 1;
     _showHint = false;
     _activeSlot = 0;
+    _activeMathField = 0;
 
     if (_sessionIndices.isEmpty || _currentIndex >= _sessionIndices.length) {
       return;
@@ -291,22 +298,166 @@ class _ExerciseViewState extends State<ExerciseView> {
         _controllers.add(TextEditingController());
         _focusNodes.add(FocusNode());
       }
+      if (currentEx.utilisePaveMaths) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !_isSubmitted) {
+            _clavierMathFocus.requestFocus();
+          }
+        });
+      }
     }
+  }
+
+  void _insererCaractereMath(String s) {
+    if (_isSubmitted || _controllers.isEmpty) return;
+    final idx = _activeMathField.clamp(0, _controllers.length - 1);
+    final c = _controllers[idx];
+    final res = insererDansTexte(c.text, c.selection.baseOffset, s);
+    setState(() {
+      _activeMathField = idx;
+      c.value = TextEditingValue(
+        text: res.texte,
+        selection: TextSelection.collapsed(offset: res.curseur),
+      );
+    });
+  }
+
+  void _effacerCaractereMath() {
+    if (_isSubmitted || _controllers.isEmpty) return;
+    final idx = _activeMathField.clamp(0, _controllers.length - 1);
+    final c = _controllers[idx];
+    final res = effacerDansTexte(c.text, c.selection.baseOffset);
+    setState(() {
+      _activeMathField = idx;
+      c.value = TextEditingValue(
+        text: res.texte,
+        selection: TextSelection.collapsed(offset: res.curseur),
+      );
+    });
+  }
+
+  void _actionValiderPave(ExerciseModel currentEx) {
+    if (_isSubmitted || _controllers.isEmpty) return;
+    final idx = _activeMathField.clamp(0, _controllers.length - 1);
+    final valeurs = [for (final c in _controllers) c.text];
+    final prochain = prochainChampVide(valeurs, idx);
+    if (_controllers.length > 1 && prochain >= 0) {
+      if (_controllers[idx].text.trim().isNotEmpty) {
+        setState(() => _activeMathField = prochain);
+      }
+      return;
+    }
+    if (valeurs.every((v) => v.trim().isNotEmpty)) {
+      _validateNumericAnswers(currentEx);
+    }
+  }
+
+  static const Set<String> _caracteresClavierMath = {
+    '0',
+    '1',
+    '2',
+    '3',
+    '4',
+    '5',
+    '6',
+    '7',
+    '8',
+    '9',
+    ',',
+    '.',
+    '/',
+    '-',
+    '−',
+    '+',
+    '×',
+    '÷',
+    '*',
+    '<',
+    '>',
+    '=',
+    '≤',
+    '≥',
+    '≠',
+    '(',
+    ')',
+    '%',
+    '°',
+    '²',
+    '³',
+    '√',
+    'π',
+    ' ',
+  };
+
+  KeyEventResult _surToucheMath(FocusNode _, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (_loading || _currentIndex >= _sessionIndices.length) {
+      return KeyEventResult.ignored;
+    }
+    final currentEx = _currentExercise;
+    if (!currentEx.utilisePaveMaths) return KeyEventResult.ignored;
+
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.backspace ||
+        key == LogicalKeyboardKey.delete) {
+      _effacerCaractereMath();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.tab) {
+      if (_controllers.length > 1 && !_isSubmitted) {
+        final shift = HardwareKeyboard.instance.isShiftPressed;
+        final delta = shift ? -1 : 1;
+        setState(() {
+          _activeMathField =
+              (_activeMathField + delta + _controllers.length) %
+              _controllers.length;
+        });
+      }
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      if (_isSubmitted) {
+        _nextQuestion();
+      } else {
+        _actionValiderPave(currentEx);
+      }
+      return KeyEventResult.handled;
+    }
+
+    final char = event.character;
+    if (char != null &&
+        char.length == 1 &&
+        _caracteresClavierMath.contains(char)) {
+      _insererCaractereMath(char == '*' ? '×' : char);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   // ── Validation trous numériques ────────────────────────────────────────────
   void _validateNumericAnswers(ExerciseModel currentEx) {
     if (_isSubmitted) return;
-    FocusScope.of(context).unfocus();
+    if (!currentEx.utilisePaveMaths) {
+      FocusScope.of(context).unfocus();
+    }
 
     bool allGood;
     if (currentEx.reponsesMultiples.isNotEmpty) {
-      allGood = true;
-      for (int i = 0; i < _controllers.length; i++) {
-        if (reponseNormalisee(_controllers[i].text) !=
-            reponseNormalisee(currentEx.reponsesMultiples[i])) {
+      final paveMaths = currentEx.utilisePaveMaths;
+      allGood = _controllers.length >= currentEx.reponsesMultiples.length;
+      for (int i = 0; i < _controllers.length && allGood; i++) {
+        if (i >= currentEx.reponsesMultiples.length) {
           allGood = false;
           break;
+        }
+        final saisi = _controllers[i].text;
+        final attendu = currentEx.reponsesMultiples[i];
+        final ok = paveMaths
+            ? memeReponseMath(saisi, attendu)
+            : reponseNormalisee(saisi) == reponseNormalisee(attendu);
+        if (!ok) {
+          allGood = false;
         }
       }
     } else if (currentEx.estSaisieMot) {
@@ -315,8 +466,10 @@ class _ExerciseViewState extends State<ExerciseView> {
     } else {
       allGood =
           _controllers.isNotEmpty &&
-          reponseNormalisee(_controllers[0].text) ==
-              reponseNormalisee(currentEx.reponseAttendue);
+          (memeReponseMath(_controllers[0].text, currentEx.reponseAttendue) ||
+              currentEx.reponsesAcceptees.any(
+                (r) => memeReponseMath(_controllers[0].text, r),
+              ));
     }
 
     _appliquerResultat(allGood);
@@ -506,6 +659,7 @@ class _ExerciseViewState extends State<ExerciseView> {
           }
           _selectedOptions = List.filled(_selectedOptions.length, '');
           _activeSlot = 0;
+          _activeMathField = 0;
           _ordreChoisisIndices.clear();
           _assocGaucheActif = null;
           _assocPaires.clear();
@@ -522,6 +676,13 @@ class _ExerciseViewState extends State<ExerciseView> {
           break;
       }
     });
+    if (res == ResultatEssai.reessayer && _currentExercise.utilisePaveMaths) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_isSubmitted) {
+          _clavierMathFocus.requestFocus();
+        }
+      });
+    }
   }
 
   void _nextQuestion() {
@@ -678,6 +839,66 @@ class _ExerciseViewState extends State<ExerciseView> {
                       color: textColor,
                     ),
                     textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            ),
+          );
+        } else if (currentEx.utilisePaveMaths) {
+          final isActive = !_isSubmitted && _activeMathField == i;
+          final bool champCorrect =
+              currentEx.reponsesMultiples.isNotEmpty &&
+                  i < currentEx.reponsesMultiples.length
+              ? memeReponseMath(
+                  _controllers[i].text,
+                  currentEx.reponsesMultiples[i],
+                )
+              : _isCorrect;
+          final Color bordCouleur = _isSubmitted
+              ? (champCorrect ? LaboPalette.good : LaboPalette.rouge)
+              : (isActive ? LaboPalette.encre : Colors.grey);
+          final double bordLargeur = _isSubmitted || isActive ? 2.5 : 2.0;
+          final double largeur = ((_controllers[i].text.length * 13.0) + 42.0)
+              .clamp(80.0, 180.0);
+          final bordure = OutlineInputBorder(
+            borderRadius: LaboShape.button,
+            borderSide: BorderSide(color: bordCouleur, width: bordLargeur),
+          );
+          widgets.add(
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6.0),
+              child: SizedBox(
+                width: largeur,
+                height: 46,
+                child: TextField(
+                  controller: _controllers[i],
+                  focusNode: _focusNodes[i],
+                  canRequestFocus: false,
+                  readOnly: true,
+                  showCursor: isActive,
+                  enableInteractiveSelection: false,
+                  enabled: !_isSubmitted,
+                  keyboardType: TextInputType.none,
+                  onTap: _isSubmitted
+                      ? null
+                      : () {
+                          setState(() => _activeMathField = i);
+                          _clavierMathFocus.requestFocus();
+                        },
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: LaboPalette.encre,
+                  ),
+                  decoration: InputDecoration(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                    border: bordure,
+                    enabledBorder: bordure,
+                    focusedBorder: bordure,
+                    disabledBorder: bordure,
+                    fillColor: isActive ? Colors.blue.shade50 : Colors.white,
+                    filled: true,
                   ),
                 ),
               ),
@@ -860,6 +1081,7 @@ class _ExerciseViewState extends State<ExerciseView> {
     final bool isOrdre = currentEx.type == ExerciseType.ordre;
     final bool isAssociation = currentEx.type == ExerciseType.association;
     final bool isClassement = currentEx.type == ExerciseType.classement;
+    final bool isPaveMaths = currentEx.utilisePaveMaths;
     final int nbTrous = currentEx.question.split(_hole).length - 1;
     final bool hasVisibleSlots = isQcm && nbTrous > 0;
     final bool allSlotsFilled = !_selectedOptions.contains('');
@@ -876,7 +1098,22 @@ class _ExerciseViewState extends State<ExerciseView> {
                     ? allAssocPaired
                     : (isClassement ? allClassementPlaced : true)));
 
-    return LayoutBuilder(
+    final valeursMaths = [for (final c in _controllers) c.text];
+    final idxMaths = _controllers.isEmpty
+        ? 0
+        : _activeMathField.clamp(0, _controllers.length - 1);
+    final prochainVide = prochainChampVide(valeursMaths, idxMaths);
+    final aAutreChampVide = _controllers.length > 1 && prochainVide >= 0;
+    final tousRemplisMaths =
+        _controllers.isNotEmpty &&
+        valeursMaths.every((v) => v.trim().isNotEmpty);
+    final actifVideMaths =
+        _controllers.isEmpty || _controllers[idxMaths].text.trim().isEmpty;
+
+    return Focus(
+      focusNode: _clavierMathFocus,
+      onKeyEvent: _surToucheMath,
+      child: LayoutBuilder(
       builder: (context, constraints) {
         // Adapte les tailles selon l'espace vertical disponible
         final double availH = constraints.maxHeight;
@@ -1266,54 +1503,77 @@ class _ExerciseViewState extends State<ExerciseView> {
                     ),
                   ),
               const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                height: 44,
-                child: ElevatedButton(
-                  onPressed: _isSubmitted
-                      ? _nextQuestion
-                      : (canValidate
-                            ? () => isQcm
-                                  ? _validateQcm(currentEx)
-                                  : (isOrdre
-                                        ? _validateOrdre(currentEx)
-                                        : (isAssociation
-                                              ? _validateAssociation(currentEx)
-                                              : (isClassement
-                                                    ? _validateClassement(
-                                                        currentEx,
-                                                      )
-                                                    : _validateNumericAnswers(
-                                                        currentEx,
-                                                      ))))
-                            : null),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _isSubmitted
-                        ? LaboPalette.encre
-                        : (canValidate ? LaboPalette.good : Colors.grey.shade400),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: LaboShape.card,
+              if (isPaveMaths && !_isSubmitted)
+                PaveMaths(
+                  key: const Key('pave_maths_exercice'),
+                  onTouche: _insererCaractereMath,
+                  onEffacer: _effacerCaractereMath,
+                  onValider: (aAutreChampVide && !actifVideMaths) ||
+                          (!aAutreChampVide && tousRemplisMaths)
+                      ? () => _actionValiderPave(currentEx)
+                      : null,
+                  libelleValider: aAutreChampVide ? 'Suivant →' : 'Valider',
+                  effacerActif:
+                      _controllers.isNotEmpty &&
+                      _controllers[idxMaths].text.isNotEmpty,
+                  afficherSignesMaths: true,
+                  ouvrirSignesAvances:
+                      exerciceNecessiteSignesAvances(currentEx),
+                  resetCle: (widget.lesson, _currentIndex, currentEx),
+                  compact: isCompact,
+                  couleurValider:
+                      tousRemplisMaths ? LaboPalette.good : LaboPalette.encre,
+                )
+              else
+                SizedBox(
+                  width: double.infinity,
+                  height: 44,
+                  child: ElevatedButton(
+                    onPressed: _isSubmitted
+                        ? _nextQuestion
+                        : (canValidate
+                              ? () => isQcm
+                                    ? _validateQcm(currentEx)
+                                    : (isOrdre
+                                          ? _validateOrdre(currentEx)
+                                          : (isAssociation
+                                                ? _validateAssociation(currentEx)
+                                                : (isClassement
+                                                      ? _validateClassement(
+                                                          currentEx,
+                                                        )
+                                                      : _validateNumericAnswers(
+                                                          currentEx,
+                                                        ))))
+                              : null),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _isSubmitted
+                          ? LaboPalette.encre
+                          : (canValidate ? LaboPalette.good : Colors.grey.shade400),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: LaboShape.card,
+                      ),
                     ),
-                  ),
-                  child: Text(
-                    _isSubmitted
-                        ? 'SUIVANT ➡️'
-                        : (hasVisibleSlots && !allSlotsFilled
-                              ? 'REMPLIS TOUTES LES CASES 👆'
-                              : '🚀 VALIDER MA RÉPONSE'),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 15,
+                    child: Text(
+                      _isSubmitted
+                          ? 'SUIVANT ➡️'
+                          : (hasVisibleSlots && !allSlotsFilled
+                                ? 'REMPLIS TOUTES LES CASES 👆'
+                                : '🚀 VALIDER MA RÉPONSE'),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                      ),
                     ),
                   ),
                 ),
-              ),
               const SizedBox(height: 6),
             ],
           ),
         );
       },
+    ),
     );
   }
 

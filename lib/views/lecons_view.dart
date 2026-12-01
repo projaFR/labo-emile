@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../logic/accueil_logic.dart';
+import '../logic/tri_lecons_logic.dart';
 import '../logic/trophees_logic.dart';
 import '../theme.dart';
 import '../widgets/badge_rond.dart';
@@ -26,6 +27,9 @@ class LeconsView extends StatefulWidget {
   final String niveauActif;
   final VoidCallback? onOuvrirTables;
   final double? maitriseTables;
+  final String? resumeTables;
+  final TriLecons triActif;
+  final ValueChanged<TriLecons>? onTri;
 
   const LeconsView({
     super.key,
@@ -46,6 +50,9 @@ class LeconsView extends StatefulWidget {
     this.niveauActif = 'CE2',
     this.onOuvrirTables,
     this.maitriseTables,
+    this.resumeTables,
+    this.triActif = TriLecons.titre,
+    this.onTri,
   });
 
   @override
@@ -62,23 +69,6 @@ class _LeconsViewState extends State<LeconsView> {
     super.dispose();
   }
 
-  /// Compare deux titres en triant les nombres naturellement (G2 avant G10).
-  int _comparerTitres(String a, String b) {
-    final reg = RegExp(r'(\d+|\D+)');
-    final ma = reg.allMatches(a.toLowerCase()).map((m) => m.group(0)!).toList();
-    final mb = reg.allMatches(b.toLowerCase()).map((m) => m.group(0)!).toList();
-    final len = ma.length < mb.length ? ma.length : mb.length;
-    for (var i = 0; i < len; i++) {
-      final na = int.tryParse(ma[i]);
-      final nb = int.tryParse(mb[i]);
-      final cmp = (na != null && nb != null)
-          ? na.compareTo(nb)
-          : ma[i].compareTo(mb[i]);
-      if (cmp != 0) return cmp;
-    }
-    return ma.length.compareTo(mb.length);
-  }
-
   @override
   Widget build(BuildContext context) {
     final matieres = <String>[];
@@ -86,15 +76,20 @@ class _LeconsViewState extends State<LeconsView> {
       if (!matieres.contains(r.matiere)) matieres.add(r.matiere);
     }
     final requete = _recherche.trim().toLowerCase();
-    final visibles = List<LeconRef>.from(
-      filtrerParMatiere(widget.toutes, widget.matiereChoisie),
-    ).where((r) {
-      if (requete.isEmpty) return true;
-      return r.lecon.titre.toLowerCase().contains(requete) ||
-          (r.lecon.code?.toLowerCase().contains(requete) ?? false) ||
-          r.matiere.toLowerCase().contains(requete);
-    }).toList()
-      ..sort((a, b) => _comparerTitres(a.lecon.titre, b.lecon.titre));
+    final filtrees = filtrerParMatiere(widget.toutes, widget.matiereChoisie)
+        .where((r) {
+          if (requete.isEmpty) return true;
+          return r.lecon.titre.toLowerCase().contains(requete) ||
+              (r.lecon.code?.toLowerCase().contains(requete) ?? false) ||
+              r.matiere.toLowerCase().contains(requete);
+        })
+        .toList();
+    final visibles = trierLecons(
+      filtrees,
+      widget.triActif,
+      nbARevoirDe: widget.nbARevoirDe,
+      maitriseDe: widget.maitriseDe,
+    );
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -209,9 +204,7 @@ class _LeconsViewState extends State<LeconsView> {
                 ),
               ),
               subtitle: Text(
-                widget.maitriseTables == null
-                    ? 'Tables de 2 à 10'
-                    : 'Tables apprises · ${(widget.maitriseTables! * 100).round()} % maîtrisées',
+                widget.resumeTables ?? 'Tables de 2 à 10',
                 style: const TextStyle(fontSize: 12),
               ),
               trailing: const Icon(Icons.chevron_right),
@@ -236,7 +229,94 @@ class _LeconsViewState extends State<LeconsView> {
               ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '${visibles.length} leçon${visibles.length > 1 ? 's' : ''}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: LaboPalette.muted,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            if (widget.onTri != null)
+              PopupMenuButton<TriLecons>(
+                key: const Key('bouton_tri_lecons'),
+                tooltip: 'Trier les leçons',
+                initialValue: widget.triActif,
+                onSelected: widget.onTri,
+                itemBuilder: (_) => [
+                  for (final t in TriLecons.values)
+                    PopupMenuItem<TriLecons>(
+                      key: Key('tri_option_${t.code}'),
+                      value: t,
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 22,
+                            child: t == widget.triActif
+                                ? const Icon(
+                                    Icons.check,
+                                    size: 18,
+                                    color: LaboPalette.encre,
+                                  )
+                                : null,
+                          ),
+                          Text(
+                            t.libelle,
+                            style: TextStyle(
+                              fontWeight: t == widget.triActif
+                                  ? FontWeight.bold
+                                  : FontWeight.normal,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: LaboPalette.line),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.sort,
+                        size: 16,
+                        color: LaboPalette.encre,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        widget.triActif.libelle,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: LaboPalette.ink,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      const Icon(
+                        Icons.arrow_drop_down,
+                        size: 18,
+                        color: LaboPalette.muted,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
         if (visibles.isEmpty)
           const Padding(
             padding: EdgeInsets.all(24),

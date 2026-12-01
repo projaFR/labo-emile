@@ -257,7 +257,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('réponse à taper : « 4 / 7 » pour une réponse en LaTeX', (
+    testWidgets('réponse à taper : « 4/7 » au pavé maths pour une réponse en LaTeX', (
       tester,
     ) async {
       for (final ex in const [
@@ -277,15 +277,22 @@ void main() {
         var succes = 0;
         await _montrer(tester, _exercice(ex, () => succes++));
         final champs = find.byType(TextField);
+        expect(find.byKey(const Key('pave_maths_exercice')), findsOneWidget);
+        expect(tester.widget<TextField>(champs.first).readOnly, isTrue);
         expect(
           tester.widget<TextField>(champs.first).keyboardType,
-          TextInputType.text,
+          TextInputType.none,
         );
-        await tester.enterText(champs.first, '4 / 7');
+        await _toucher(tester, find.byKey(const Key('touche_4')));
+        await _toucher(tester, find.byKey(const Key('touche_signe_/')));
+        await _toucher(tester, find.byKey(const Key('touche_7')));
+        await _toucher(tester, find.byKey(const Key('pave_valider')));
         if (ex.reponsesMultiples.isNotEmpty) {
-          await tester.enterText(champs.at(1), '2/7');
+          await _toucher(tester, find.byKey(const Key('touche_2')));
+          await _toucher(tester, find.byKey(const Key('touche_signe_/')));
+          await _toucher(tester, find.byKey(const Key('touche_7')));
+          await _toucher(tester, find.byKey(const Key('pave_valider')));
         }
-        await _toucher(tester, find.text(_valider));
         expect(succes, 1);
         await tester.pumpWidget(const SizedBox());
       }

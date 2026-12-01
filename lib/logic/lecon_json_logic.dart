@@ -294,6 +294,11 @@ LeconImportee analyserJsonLecon(String rawText) {
     );
   }
 
+  final rawDateAjout = decoded['dateAjout'];
+  final dateAjout = (rawDateAjout is String && rawDateAjout.trim().isNotEmpty)
+      ? rawDateAjout.trim()
+      : null;
+
   final sansMatiere = rawMatiere is! String || rawMatiere.trim().isEmpty;
 
   return LeconImportee(
@@ -305,6 +310,7 @@ LeconImportee analyserJsonLecon(String rawText) {
       niveau: niveau,
       succes: succes,
       code: code,
+      dateAjout: dateAjout,
       dictee: dictee,
       astuces: importedCards,
       exercices: importedExercises,

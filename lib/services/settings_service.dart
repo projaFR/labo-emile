@@ -1,4 +1,5 @@
 import 'package:shared_preferences/shared_preferences.dart';
+import '../logic/tri_lecons_logic.dart';
 
 /// Réglages parent : sons, vibrations, temps du Défi Chrono.
 /// Valeurs gardées en mémoire (lecture synchrone) et sauvegardées.
@@ -11,6 +12,7 @@ class SettingsService {
   static const String kVibrations = 'reglage_vibrations';
   static const String kChrono = 'reglage_chrono_secondes';
   static const String kNiveauActif = 'reglage_niveau_actif';
+  static const String kTriLecons = 'reglage_tri_lecons';
 
   /// Valeurs permises pour le chrono : 0 = sans, 15 s, 30 s.
   static const List<int> chronoPermis = [0, 15, 30];
@@ -29,6 +31,7 @@ class SettingsService {
   bool vibrations = true;
   int chronoSecondes = 30;
   String niveauActif = 'CE2';
+  String triLecons = TriLecons.titre.code;
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -38,6 +41,12 @@ class SettingsService {
     chronoSecondes = chronoPermis.contains(c) ? c : 30;
     final n = prefs.getString(kNiveauActif) ?? 'CE2';
     niveauActif = niveauxPermis.contains(n) ? n : 'CE2';
+    triLecons = TriLecons.depuisCode(prefs.getString(kTriLecons)).code;
+  }
+
+  Future<void> setTriLecons(String code) async {
+    triLecons = TriLecons.depuisCode(code).code;
+    (await SharedPreferences.getInstance()).setString(kTriLecons, triLecons);
   }
 
   Future<void> setNiveauActif(String n) async {
