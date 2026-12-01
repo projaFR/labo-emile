@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../logic/accueil_logic.dart';
+import '../logic/ce_soir_logic.dart';
 import '../logic/dictee_logic.dart';
 import '../theme.dart';
 import '../widgets/microscope_icon.dart';
@@ -27,6 +28,12 @@ class AujourdhuiView extends StatelessWidget {
   final VoidCallback? onDictee;
   final VoidCallback? onToutesDictee;
 
+  /// Évaluations imminentes (J-3 à J-0) et durée estimée du programme « Ce soir ».
+  final List<EvaluationImminente> evaluationsUrgentes;
+  final ValueChanged<EvaluationImminente>? onReviserEvaluation;
+  final ValueChanged<LeconRef>? onOuvrirLeconEvaluation;
+  final int? dureeEstimeeMinutes;
+
   const AujourdhuiView({
     super.key,
     required this.diamants,
@@ -42,6 +49,10 @@ class AujourdhuiView extends StatelessWidget {
     this.nbMotsARevoir = 0,
     this.onDictee,
     this.onToutesDictee,
+    this.evaluationsUrgentes = const [],
+    this.onReviserEvaluation,
+    this.onOuvrirLeconEvaluation,
+    this.dureeEstimeeMinutes,
   });
 
   @override
@@ -50,7 +61,22 @@ class AujourdhuiView extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       children: [
         _bandeauNiveau(),
+        if (dureeEstimeeMinutes != null && dureeEstimeeMinutes! > 0) ...[
+          const SizedBox(height: 10),
+          _bandeauCeSoir(),
+        ],
         const SizedBox(height: 16),
+        for (final evalUrgente in evaluationsUrgentes) ...[
+          CarteEvaluation(
+            imminente: evalUrgente,
+            onReviser: evalUrgente.lecons.isNotEmpty &&
+                    onReviserEvaluation != null
+                ? () => onReviserEvaluation!(evalUrgente)
+                : null,
+            onOuvrirLecon: onOuvrirLeconEvaluation,
+          ),
+          const SizedBox(height: 16),
+        ],
         if (dictee != null && activiteDictee != null) ...[
           CarteDictee(
             titre: dictee!.lecon.titre,
@@ -62,7 +88,9 @@ class AujourdhuiView extends StatelessWidget {
           const SizedBox(height: 16),
         ],
         if (leconDuSoir == null)
-          dictee == null ? const _CarteVide() : const SizedBox.shrink()
+          dictee == null && evaluationsUrgentes.isEmpty
+              ? const _CarteVide()
+              : const SizedBox.shrink()
         else
           CarteLeconDuSoir(
             lecon: leconDuSoir!,
@@ -72,6 +100,43 @@ class AujourdhuiView extends StatelessWidget {
         const SizedBox(height: 16),
         _carteARevoir(),
       ],
+    );
+  }
+
+  Widget _bandeauCeSoir() {
+    return Container(
+      key: const Key('bandeau_ce_soir'),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: LaboShape.card,
+        border: Border.all(color: LaboPalette.line),
+      ),
+      child: Row(
+        children: [
+          const Text('✨', style: TextStyle(fontSize: 18)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Ce soir · ~$dureeEstimeeMinutes min',
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 14,
+                color: LaboPalette.ink,
+              ),
+            ),
+          ),
+          if (evaluationsUrgentes.isNotEmpty)
+            Text(
+              '${evaluationsUrgentes.length} éval.',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: Colors.indigo.shade700,
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -402,6 +467,105 @@ class CarteDictee extends StatelessWidget {
             onPressed: onToutes,
             child: const Text('Toutes les activités'),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Carte d'évaluation imminente (J-3 à J-0).
+class CarteEvaluation extends StatelessWidget {
+  final EvaluationImminente imminente;
+  final VoidCallback? onReviser;
+  final ValueChanged<LeconRef>? onOuvrirLecon;
+
+  const CarteEvaluation({
+    super.key,
+    required this.imminente,
+    this.onReviser,
+    this.onOuvrirLecon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final e = imminente.evaluation;
+    return Container(
+      key: Key('carte_eval_${e.id}'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEDE7F6),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.deepPurple.shade300, width: 2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '📅 Évaluation · ${libelleEcheance(imminente.joursRestants)}',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+              color: Colors.deepPurple.shade900,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            e.libelle,
+            style: const TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.w900,
+              color: LaboPalette.ink,
+            ),
+          ),
+          if (imminente.lecons.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final r in imminente.lecons)
+                  ActionChip(
+                    label: Text(
+                      r.lecon.titre,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    onPressed: onOuvrirLecon == null
+                        ? null
+                        : () => onOuvrirLecon!(r),
+                  ),
+              ],
+            ),
+          ],
+          if (imminente.codesManquants.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              '📷 Fiche manquante : ${imminente.codesManquants.join(', ')}',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: Colors.orange.shade900,
+              ),
+            ),
+          ],
+          if (onReviser != null) ...[
+            const SizedBox(height: 10),
+            ElevatedButton(
+              key: Key('reviser_eval_${e.id}'),
+              onPressed: onReviser,
+              style: ElevatedButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+                backgroundColor: Colors.deepPurple.shade700,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(26),
+                ),
+              ),
+              child: const Text(
+                'Réviser pour l\'évaluation',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
         ],
       ),
     );

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/lesson_model.dart';
 import 'accueil_logic.dart';
+import 'ce_soir_logic.dart';
 import 'memoire.dart';
 
 /// Sauvegarde / restauration locale de la progression (texte JSON).
@@ -35,6 +36,7 @@ const Map<String, _Type> _clesFixes = {
   'questions_masquees_v1': _Type.listeTextes,
   'renommages_lecons_v1': _Type.texte,
   'corrections_questions_v1': _Type.texte,
+  kCleEvaluations: _Type.texte,
 };
 
 /// (préfixe ou suffixe, type) des clés dont le nom contient un titre de leçon.
@@ -144,6 +146,17 @@ SauvegardeValide validerSauvegarde(String texte) {
   final memoire = valeurs['memoire_v1'] as String?;
   if (memoire != null && Memoire.lire(memoire).corrompue) {
     throw const FormatException("La mémoire de la sauvegarde est illisible.");
+  }
+  final evalsRaw = valeurs[kCleEvaluations] as String?;
+  if (evalsRaw != null) {
+    try {
+      final decoded = jsonDecode(evalsRaw);
+      if (decoded is! List) throw const FormatException('list');
+    } catch (_) {
+      throw const FormatException(
+        "Les évaluations de la sauvegarde sont illisibles.",
+      );
+    }
   }
   final diamants = (valeurs['emile_diamonds'] as int?) ?? 0;
   if (diamants < 0) {

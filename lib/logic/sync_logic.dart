@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../models/lesson_model.dart';
+import 'ce_soir_logic.dart';
 import 'edition_logic.dart';
 import 'memoire.dart';
 import 'renommage_logic.dart';
@@ -430,6 +431,9 @@ class ProgressionSync {
   /// Questions dont la clé a changé, par ancienne clé (depuis 2.0.24).
   final Map<String, Correction> corrections;
 
+  /// Évaluations programmées par le parent (depuis 2.0.33).
+  final List<EvaluationProgramme> evaluations;
+
   const ProgressionSync({
     required this.diamants,
     required this.diamantsModifieLe,
@@ -444,6 +448,7 @@ class ProgressionSync {
     this.questionsMasquees = const [],
     this.renommages = const {},
     this.corrections = const {},
+    this.evaluations = const [],
   });
 
   String toJsonString() {
@@ -452,6 +457,8 @@ class ProgressionSync {
     final clesVus = seanceVus.keys.toList()..sort();
     final baseSuppr = List<String>.from(leconsBaseSupprimees)..sort();
     final masquees = List<String>.from(questionsMasquees)..sort();
+    final evalsTriees = List<EvaluationProgramme>.from(evaluations)
+      ..sort((a, b) => a.id.compareTo(b.id));
     return jsonEncode({
       'v': 1,
       'diamants': diamants,
@@ -469,6 +476,8 @@ class ProgressionSync {
       if (masquees.isNotEmpty) 'questionsMasquees': masquees,
       if (renommages.isNotEmpty) 'renommages': renommagesEnJson(renommages),
       if (corrections.isNotEmpty) 'corrections': correctionsEnJson(corrections),
+      if (evalsTriees.isNotEmpty)
+        'evaluations': [for (final e in evalsTriees) e.toJson()],
     });
   }
 
@@ -528,6 +537,11 @@ class ProgressionSync {
         if (m['questionsMasquees'] is List)
           for (final item in (m['questionsMasquees'] as List)) item.toString(),
       ];
+      final evaluations = <EvaluationProgramme>[
+        if (m['evaluations'] is List)
+          for (final item in (m['evaluations'] as List))
+            ?EvaluationProgramme.tryFromJson(item),
+      ];
       return ProgressionSync(
         diamants: diamants < 0 ? 0 : diamants,
         diamantsModifieLe: modifieLe,
@@ -542,6 +556,7 @@ class ProgressionSync {
         questionsMasquees: masquees,
         renommages: renommagesDepuis(m['renommages']),
         corrections: correctionsDepuis(m['corrections']),
+        evaluations: evaluations,
       );
     } catch (_) {
       return null;
@@ -603,6 +618,7 @@ ProgressionSync appliquerRenommages(
   final vus = Map<String, List<String>>.from(p.seanceVus);
   final lecture = Memoire.lire(p.memoireJson, horloge: horloge);
   final masquees = p.questionsMasquees.toSet();
+  var evaluations = List<EvaluationProgramme>.from(p.evaluations);
   var derniere = p.derniereLeconImportee;
 
   // Dans l'ordre : A devenu B puis C arrive bien à C.
@@ -627,6 +643,18 @@ ProgressionSync appliquerRenommages(
     for (final c in r.cles.entries) {
       if (masquees.remove(c.key)) masquees.add(c.value);
     }
+    final deMin = de.trim().toLowerCase();
+    evaluations = [
+      for (final ev in evaluations)
+        ev.cibles.any((c) => c.trim().toLowerCase() == deMin)
+            ? ev.copyWith(
+                cibles: [
+                  for (final c in ev.cibles)
+                    c.trim().toLowerCase() == deMin ? r.vers : c,
+                ],
+              )
+            : ev,
+    ];
     if (derniere == de) derniere = r.vers;
   }
 
@@ -659,6 +687,7 @@ ProgressionSync appliquerRenommages(
     questionsMasquees: masqueesFinales.toList()..sort(),
     renommages: renommages,
     corrections: corrections,
+    evaluations: evaluations,
   );
 }
 
@@ -672,8 +701,8 @@ ResultatFusionProgression fusionnerProgression(
   Iterable<LessonModel> leconsBase = const [],
 }) {
   final choix = _choisirProgression(locale, distante, horloge: horloge);
-  // Les renommages des deux côtés sont toujours gardés, même après une remise
-  // à zéro.
+  // Les renommages et évaluations des deux côtés sont toujours gardés, même
+  // après une remise à zéro.
   final renommages = fusionnerRenommages(
     locale.renommages,
     distante?.renommages ?? const {},
@@ -682,17 +711,38 @@ ResultatFusionProgression fusionnerProgression(
     locale.corrections,
     distante?.corrections ?? const {},
   );
-  if (renommages.isEmpty && corrections.isEmpty) return choix;
-  final fusionnee = appliquerRenommages(
-    choix.fusionnee,
-    renommages,
-    titresLecons: titresLecons,
-    titresBase: titresBase,
-    corrections: corrections,
-    lecons: lecons,
-    leconsBase: leconsBase,
-    horloge: horloge,
+  final evaluations = fusionnerEvaluations(
+    locale.evaluations,
+    distante?.evaluations ?? const [],
   );
+  final base = ProgressionSync(
+    diamants: choix.fusionnee.diamants,
+    diamantsModifieLe: choix.fusionnee.diamantsModifieLe,
+    resetLe: choix.fusionnee.resetLe,
+    derniereLeconImportee: choix.fusionnee.derniereLeconImportee,
+    revisionDiamantsJour: choix.fusionnee.revisionDiamantsJour,
+    etoiles: choix.fusionnee.etoiles,
+    cartesDiamant: choix.fusionnee.cartesDiamant,
+    seanceVus: choix.fusionnee.seanceVus,
+    memoireJson: choix.fusionnee.memoireJson,
+    leconsBaseSupprimees: choix.fusionnee.leconsBaseSupprimees,
+    questionsMasquees: choix.fusionnee.questionsMasquees,
+    renommages: choix.fusionnee.renommages,
+    corrections: choix.fusionnee.corrections,
+    evaluations: evaluations,
+  );
+  final fusionnee = (renommages.isEmpty && corrections.isEmpty)
+      ? base
+      : appliquerRenommages(
+          base,
+          renommages,
+          titresLecons: titresLecons,
+          titresBase: titresBase,
+          corrections: corrections,
+          lecons: lecons,
+          leconsBase: leconsBase,
+          horloge: horloge,
+        );
   final json = fusionnee.toJsonString();
   return ResultatFusionProgression(
     fusionnee: fusionnee,

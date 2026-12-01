@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import '../widgets/texte_maths_widget.dart';
 import '../widgets/dialogue_voix.dart';
 import '../logic/accueil_logic.dart';
+import '../logic/ce_soir_logic.dart';
+import '../logic/dictee_calendrier.dart';
 import '../logic/memoire.dart';
 import '../logic/sauvegarde.dart';
 import '../logic/suivi_parent_logic.dart';
@@ -15,6 +17,7 @@ import '../services/questions_masquees_service.dart';
 import '../services/settings_service.dart';
 import '../services/maj_plateforme.dart';
 import '../widgets/dialogue_cle_gemini.dart';
+import '../widgets/dialogue_evaluation.dart';
 import '../widgets/dialogue_maj.dart';
 import '../widgets/bloc_synchronisation.dart';
 import 'exercise_view.dart';
@@ -42,6 +45,10 @@ class ParentView extends StatefulWidget {
   final void Function(String titre)? onModifyLesson;
   final void Function(String titre)? onReplaceLesson;
   final VoidCallback? onNiveauChanged;
+  final List<EvaluationProgramme> evaluations;
+  final Future<void> Function(EvaluationProgramme)? onAjouterEvaluation;
+  final Future<void> Function(String id)? onSupprimerEvaluation;
+  final Horloge horloge;
 
   const ParentView({
     super.key,
@@ -58,6 +65,10 @@ class ParentView extends StatefulWidget {
     this.onModifyLesson,
     this.onReplaceLesson,
     this.onNiveauChanged,
+    this.evaluations = const [],
+    this.onAjouterEvaluation,
+    this.onSupprimerEvaluation,
+    this.horloge = DateTime.now,
   });
 
   @override
@@ -70,11 +81,105 @@ class _ParentViewState extends State<ParentView> {
   late int _diamantsAffiches = widget.currentDiamonds;
   String? _cleGemini;
   bool _rechercheMaj = false;
+  late List<EvaluationProgramme> _evaluations = List.of(widget.evaluations);
 
   @override
   void initState() {
     super.initState();
     _chargerCleGemini();
+  }
+
+  Future<void> _ajouterEvaluation() async {
+    final ajoutee = await demanderEvaluation(
+      context,
+      lecons: widget.lecons,
+      aujourdhui: widget.horloge(),
+    );
+    if (ajoutee == null || !mounted) return;
+    await widget.onAjouterEvaluation?.call(ajoutee);
+    if (!mounted) return;
+    setState(() {
+      _evaluations = [
+        for (final e in _evaluations)
+          if (e.id != ajoutee.id) e,
+        ajoutee,
+      ];
+    });
+  }
+
+  Future<void> _supprimerEvaluation(String id) async {
+    await widget.onSupprimerEvaluation?.call(id);
+    if (!mounted) return;
+    setState(() {
+      _evaluations = [
+        for (final e in _evaluations)
+          if (e.id != id) e,
+      ];
+    });
+  }
+
+  List<Widget> _construireListeEvaluations() {
+    final auj = widget.horloge();
+    final actives = [
+      for (final e in _evaluations)
+        if (!e.supprimee) e,
+    ]..sort((a, b) => a.date.compareTo(b.date));
+    if (actives.isEmpty) {
+      return const [
+        Padding(
+          padding: EdgeInsets.only(bottom: 8),
+          child: Text(
+            'Aucune évaluation programmée.',
+            style: TextStyle(color: LaboPalette.muted, fontSize: 13),
+          ),
+        ),
+      ];
+    }
+    return [
+      for (final e in actives)
+        Builder(
+          builder: (_) {
+            final d = lireJour(e.date);
+            final associees = leconsPourEvaluation(e, widget.lecons);
+            final manquants = codesManquantsEvaluation(e, widget.lecons);
+            final passee = d != null && !evaluationAVenir(e, auj);
+            return Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                dense: true,
+                title: Text(
+                  '${d != null ? libelleJour(d) : e.date} · ${e.libelle}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                subtitle: Text(
+                  [
+                    if (passee) 'Épreuve passée',
+                    if (associees.isNotEmpty)
+                      'Leçons : ${associees.map((r) => r.lecon.titre).join(', ')}',
+                    if (manquants.isNotEmpty)
+                      '📷 Fiche manquante : ${manquants.join(', ')}',
+                  ].join('\n'),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: manquants.isNotEmpty
+                        ? LaboPalette.warn
+                        : LaboPalette.muted,
+                  ),
+                ),
+                trailing: IconButton(
+                  key: Key('supprimer_eval_${e.id}'),
+                  tooltip: 'Supprimer cette évaluation',
+                  icon: const Icon(
+                    Icons.delete_outline,
+                    color: LaboPalette.rouge,
+                  ),
+                  onPressed: () => _supprimerEvaluation(e.id),
+                ),
+              ),
+            );
+          },
+        ),
+    ];
   }
 
   Future<void> _chargerCleGemini() async {
@@ -768,6 +873,27 @@ class _ParentViewState extends State<ParentView> {
                 ),
               ),
             ),
+            if (widget.onAjouterEvaluation != null) ...[
+              const Divider(height: 30),
+              const Text(
+                "📅 Évaluations à venir",
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: LaboPalette.muted,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ..._construireListeEvaluations(),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  key: const Key('ajouter_evaluation'),
+                  onPressed: _ajouterEvaluation,
+                  icon: const Icon(Icons.add),
+                  label: const Text("+ Programmer une évaluation"),
+                ),
+              ),
+            ],
             const Divider(height: 30),
             const Text(
               "🎚️ Réglages d'Émile",

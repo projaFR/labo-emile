@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/database.dart';
 import '../logic/accueil_logic.dart';
+import '../logic/ce_soir_logic.dart';
 import '../logic/dictee_logic.dart';
 import '../logic/edition_logic.dart';
 import '../logic/lecon_json_logic.dart';
@@ -76,6 +77,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Dictées : clés des mots déjà découverts, par titre.
   final Map<String, Set<String>> _motsVus = {};
+  List<EvaluationProgramme> _evaluations = [];
   late final Voix _voix = widget.voix ?? creerVoix();
 
   // Copie indépendante de la base initiale — évite de polluer InitialDatabase.data
@@ -241,6 +243,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _cacheQuestions = null;
       _derniereImportee = prefs.getString('derniere_lecon_importee');
       _totalDiamonds = prefs.getInt('emile_diamonds') ?? 0;
+      _evaluations = lireEvaluations(prefs.getString(kCleEvaluations));
       _database.forEach((matiere, lessons) {
         for (var l in lessons) {
           final etoiles = [
@@ -274,6 +277,7 @@ class _HomeScreenState extends State<HomeScreen> {
       });
     _lessonsRewards.clear();
     _motsVus.clear();
+    _evaluations = [];
     // Sans attente quand c'est possible : personne ne doit voir (ni
     // enregistrer) des leçons à moitié relues.
     final prefs = _prefs;
@@ -555,11 +559,57 @@ class _HomeScreenState extends State<HomeScreen> {
     Navigator.of(context).push(
       RouteRapide(
         builder: (_) => RevisionView(
-          questions: _memoire.dues(_toutesQuestions),
+          questions: choisirQuestionsRevisionAvecEvaluations(
+            memoire: _memoire,
+            toutesQuestions: _toutesQuestions,
+            lecons: _toutes,
+            evaluations: _evaluations,
+            aujourdhui: widget.horloge(),
+          ),
           onTerminee: _recompenseRevision,
         ),
       ),
     );
+  }
+
+  void _ouvrirRevisionEvaluation(EvaluationImminente e) {
+    final qs = questionsPourEvaluation(_memoire, _toutesQuestions, e.lecons);
+    if (qs.isEmpty) {
+      if (e.lecons.isNotEmpty) _ouvrirHub(e.lecons.first);
+      return;
+    }
+    Navigator.of(context).push(
+      RouteRapide(
+        builder: (_) => RevisionView(
+          questions: qs,
+          onTerminee: _recompenseRevision,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _ajouterEvaluation(EvaluationProgramme e) async {
+    final maj = [
+      for (final x in _evaluations)
+        if (x.id != e.id) x,
+      e,
+    ];
+    setState(() => _evaluations = maj);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(kCleEvaluations, ecrireEvaluations(maj));
+    LaboSyncService().signalerChangementLocal();
+  }
+
+  Future<void> _supprimerEvaluation(String id) async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    final maj = [
+      for (final x in _evaluations)
+        x.id == id ? x.copyWith(supprimee: true, modifieLe: now) : x,
+    ];
+    setState(() => _evaluations = maj);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(kCleEvaluations, ecrireEvaluations(maj));
+    LaboSyncService().signalerChangementLocal();
   }
 
   /// « Réviser quand même » : les 12 questions les plus faibles, sans diamants.
@@ -1330,6 +1380,10 @@ class _HomeScreenState extends State<HomeScreen> {
         },
         onReplaceLesson: _remplacerLecon,
         onNiveauChanged: () => setState(() {}),
+        evaluations: _evaluations,
+        onAjouterEvaluation: _ajouterEvaluation,
+        onSupprimerEvaluation: _supprimerEvaluation,
+        horloge: widget.horloge,
       ),
     );
   }
@@ -1364,6 +1418,24 @@ class _HomeScreenState extends State<HomeScreen> {
                 dictee.lecon.dictee!,
                 _motsVus[dictee.lecon.titre] ?? const {},
               );
+        final etoilesSoir = soir == null
+            ? const [false, false, false]
+            : _etoilesDe(soir.lecon.titre);
+        final nbARevoir = _memoire.nombreDues(_toutesQuestions);
+        final urgentes = evaluationsImminentes(
+          _evaluations,
+          _toutes,
+          widget.horloge(),
+        );
+        final programme = construireProgrammeCeSoir(
+          evaluationsUrgentes: urgentes,
+          aDictee: dictee != null,
+          aTables: false,
+          aAnglais: false,
+          aLecon: soir != null,
+          leconTerminee: nombreEtapesFaites(etoilesSoir) >= 3,
+          nbARevoir: nbARevoir,
+        );
         return AujourdhuiView(
           dictee: dictee,
           activiteDictee: activite,
@@ -1378,14 +1450,16 @@ class _HomeScreenState extends State<HomeScreen> {
           },
           diamants: _totalDiamonds,
           leconDuSoir: soir,
-          etoiles: soir == null
-              ? const [false, false, false]
-              : _etoilesDe(soir.lecon.titre),
-          nbARevoir: _memoire.nombreDues(_toutesQuestions),
+          etoiles: etoilesSoir,
+          nbARevoir: nbARevoir,
           nbSuivies: _memoire.nombreSuiviesParmi(_toutesQuestions),
           onContinuer: _continuerLeconDuSoir,
           onRevision: _ouvrirRevision,
           onRevisionLibre: _ouvrirRevisionLibre,
+          evaluationsUrgentes: urgentes,
+          onReviserEvaluation: _ouvrirRevisionEvaluation,
+          onOuvrirLeconEvaluation: _ouvrirHub,
+          dureeEstimeeMinutes: programme.dureeEstimeeMinutes,
         );
       case 1:
         final sync = LaboSyncService();

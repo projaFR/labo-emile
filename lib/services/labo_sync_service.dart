@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/database.dart';
+import '../logic/ce_soir_logic.dart';
 import '../logic/edition_logic.dart';
 import '../logic/renommage_logic.dart';
 import '../logic/sync_logic.dart';
@@ -625,6 +626,7 @@ class LaboSyncService extends ChangeNotifier {
           prefs.getStringList(QuestionsMasqueesService.kCle) ?? const [],
       renommages: lireRenommages(prefs.getString(kCleRenommages)),
       corrections: lireCorrections(prefs.getString(kCleCorrections)),
+      evaluations: lireEvaluations(prefs.getString(kCleEvaluations)),
     );
   }
 
@@ -672,6 +674,11 @@ class LaboSyncService extends ChangeNotifier {
 
     if (p.corrections.isNotEmpty) {
       await prefs.setString(kCleCorrections, ecrireCorrections(p.corrections));
+    }
+    if (p.evaluations.isEmpty) {
+      await prefs.remove(kCleEvaluations);
+    } else {
+      await prefs.setString(kCleEvaluations, ecrireEvaluations(p.evaluations));
     }
 
     await prefs.setString(MemoireService.kCle, p.memoireJson);
