@@ -91,6 +91,12 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
   bool get _derniere => _index + 1 >= _file.length && !_aRedicter;
   bool get _decouverte => widget.activite == ActiviteDictee.decouvrir;
   bool get _voixUtilisable => _etatVoix?.peutLire ?? false;
+  bool get _estAnglais => widget.dictee.langue == 'en';
+  bool get _anglaisAvecIndice =>
+      _estAnglais &&
+      widget.activite == ActiviteDictee.mots &&
+      widget.items.isNotEmpty &&
+      widget.items.every((i) => i.traduction.isNotEmpty || i.emoji.isNotEmpty);
 
   @override
   void initState() {
@@ -346,7 +352,7 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
     if (e == null) return null;
     var message = messageVoix(e, widget.dictee.langue);
     if (message == null) return null;
-    if (!widget.activite.demandeVoix && !e.peutLire) {
+    if ((!widget.activite.demandeVoix || _anglaisAvecIndice) && !e.peutLire) {
       message = '$message Tu peux quand même faire cette activité sans le son.';
     }
     return _encadre(LaboPalette.warn, [
@@ -385,13 +391,17 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
       ActiviteDictee.decouvrir =>
         'Regarde bien, cache, écris, puis vérifie.'
             '${tableaux > 0 ? ' Les verbes se lisent seulement.' : ''}',
-      ActiviteDictee.mots =>
-        'Écoute le mot, puis écris-le.'
-            '${formes > 0 ? ' Pour un verbe, complète la phrase.' : ''}'
-            ' Les mots ratés reviennent à la fin.',
+      ActiviteDictee.mots => _anglaisAvecIndice
+          ? 'Écoute le mot (ou lis sa traduction) puis écris-le en anglais.'
+                ' Les mots ratés reviennent à la fin.'
+          : 'Écoute le mot, puis écris-le.'
+                '${formes > 0 ? ' Pour un verbe, complète la phrase.' : ''}'
+                ' Les mots ratés reviennent à la fin.',
       ActiviteDictee.bilan => 'Écoute la phrase, puis écris-la en entier.',
     };
-    final pret = !widget.activite.demandeVoix || (_etatVoix?.peutLire ?? false);
+    final pret = !widget.activite.demandeVoix ||
+        (_etatVoix?.peutLire ?? false) ||
+        _anglaisAvecIndice;
     final avis = _avisVoix();
     return [
       Text(
@@ -412,7 +422,9 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
       const SizedBox(height: 16),
       if (widget.dictee.regle.isNotEmpty) _regle(),
       ?avis,
-      if (widget.activite.demandeVoix && _etatVoix == null)
+      if (widget.activite.demandeVoix &&
+          !_anglaisAvecIndice &&
+          _etatVoix == null)
         const Padding(
           padding: EdgeInsets.only(bottom: 12),
           child: Text('Je prépare la voix…', textAlign: TextAlign.center),
@@ -622,10 +634,43 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
     ),
   );
 
+  Widget? _carteIndiceAnglais() {
+    if (_item.traduction.isEmpty && _item.emoji.isEmpty) return null;
+    return Container(
+      key: const Key('indice_anglais'),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      margin: const EdgeInsets.only(bottom: 14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE8EAF6),
+        borderRadius: LaboShape.card,
+        border: Border.all(color: Colors.indigo.shade300, width: 1.5),
+      ),
+      child: Column(
+        children: [
+          if (_item.emoji.isNotEmpty) ...[
+            Text(_item.emoji, style: const TextStyle(fontSize: 40)),
+            const SizedBox(height: 4),
+          ],
+          if (_item.traduction.isNotEmpty)
+            Text(
+              _item.traduction,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: LaboPalette.ink,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   List<Widget> _question() {
     final phase = _saisie.phase;
     final correction = _saisie.derniere;
     final avis = _avisVoix();
+    final indiceAnglais = _carteIndiceAnglais();
     final entete = <Widget>[
       ?avis,
       if (_rattrapage)
@@ -657,6 +702,7 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
           style: const TextStyle(fontSize: 18),
         ),
         const SizedBox(height: 20),
+        ?indiceAnglais,
         Text(
           _item.attendu,
           textAlign: TextAlign.center,
@@ -688,6 +734,7 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
       ),
       const SizedBox(height: 12),
       _boutonsEcoute(),
+      ?indiceAnglais,
       if (_item.type == TypeItem.forme && phase != PhaseSaisie.termine)
         _phraseATrou(),
       if (phase == PhaseSaisie.essai2 && correction != null)

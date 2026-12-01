@@ -1,10 +1,15 @@
-# 🔬 Labo d'Émile — version 2.0.32
+# 🔬 Labo d'Émile — version 2.0.35
 
 Application éducative Flutter (vraie appli Android `fr.thibaut.laboemile`, et PWA web) pour enfants, conçue pour apprendre en s'amusant grâce à un système de leçons injectées par l'IA.
 
 ---
 
 ## 📱 Fonctionnalités
+
+### Écran « Ce soir », Tables et English test (2.0.33 – 2.0.35)
+- **Ce soir & évaluations (2.0.33)** : bandeau « Ce soir » avec durée estimée, programmation rapide d'évaluations (codes `G3-G5`, `Num4`… et date) dans l'Espace Parent, carte d'alerte à J-3..J-0 et priorité automatique dans la Révision du jour.
+- **Tables de multiplication (2.0.34)** : entraînement généré sans IA (tables de 2 à 10), mémoire Leitner commutative par calcul, séance mêlant table du moment et tables déjà apprises, pavé numérique intégré et chrono facultatif sans pénalité.
+- **English test du vendredi (2.0.35)** : listes d'anglais séparées de la dictée de français sur l'accueil, traduction française et emoji comme indices, échéance par défaut au vendredi suivant, et fonctionnement possible même sans voix anglaise.
 
 ### Tous les mots dans les phrases de la dictée (2.0.32)
 - Quand des mots de la feuille manquent dans les phrases, l'appli redemande d'elle-même à Gemini (texte seul, 2 demandes au plus) des phrases pour ces seuls mots. Sur l'écran de vérification : bouton « Compléter les phrases » (avec une clé Gemini) et confirmation avant d'enregistrer une liste incomplète.

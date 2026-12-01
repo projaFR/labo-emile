@@ -51,6 +51,14 @@ LessonModel reprendreChampsDictee(LessonModel locale, LessonModel distante) {
     for (final m in a.mots)
       if (m.phrasesNoms.isNotEmpty) m.mot: m.phrasesNoms,
   };
+  final traductions = {
+    for (final m in a.mots)
+      if (m.traduction.isNotEmpty) m.mot: m.traduction,
+  };
+  final emojis = {
+    for (final m in a.mots)
+      if (m.emoji.isNotEmpty) m.mot: m.emoji,
+  };
   return distante.copyWith(
     dictee: b.copyWith(
       dateBilan: b.dateBilan.isEmpty && a.ajoutee == b.ajoutee
@@ -58,14 +66,22 @@ LessonModel reprendreChampsDictee(LessonModel locale, LessonModel distante) {
           : b.dateBilan,
       mots: [
         for (final m in b.mots)
-          m.phrasesNoms.isEmpty && noms.containsKey(m.mot)
+          (m.phrasesNoms.isEmpty && noms.containsKey(m.mot)) ||
+                  (m.traduction.isEmpty && traductions.containsKey(m.mot)) ||
+                  (m.emoji.isEmpty && emojis.containsKey(m.mot))
               ? MotDictee(
                   mot: m.mot,
                   categorie: m.categorie,
                   contexte: m.contexte,
                   formes: m.formes,
                   phrasesFormes: m.phrasesFormes,
-                  phrasesNoms: noms[m.mot]!,
+                  phrasesNoms: m.phrasesNoms.isEmpty
+                      ? (noms[m.mot] ?? const [])
+                      : m.phrasesNoms,
+                  traduction: m.traduction.isEmpty
+                      ? (traductions[m.mot] ?? '')
+                      : m.traduction,
+                  emoji: m.emoji.isEmpty ? (emojis[m.mot] ?? '') : m.emoji,
                 )
               : m,
       ],

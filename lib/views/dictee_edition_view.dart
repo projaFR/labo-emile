@@ -46,6 +46,8 @@ bool titreDejaPris(String titre, Iterable<String> pris) {
 /// Brouillon modifiable d'un mot.
 class _Brouillon {
   final TextEditingController mot;
+  final TextEditingController traduction;
+  final TextEditingController emoji;
   final TextEditingController contexte;
   final List<TextEditingController> formes;
   final List<TextEditingController> phrases;
@@ -58,6 +60,8 @@ class _Brouillon {
   _Brouillon(MotDictee? m)
     : origine = m,
       mot = TextEditingController(text: m?.mot),
+      traduction = TextEditingController(text: m?.traduction),
+      emoji = TextEditingController(text: m?.emoji),
       contexte = TextEditingController(text: m?.contexte),
       noms = [
         for (final p in _nomsParNombre(m)) TextEditingController(text: p),
@@ -106,6 +110,8 @@ class _Brouillon {
 
   List<TextEditingController> get tous => [
     mot,
+    traduction,
+    emoji,
     contexte,
     ...formes,
     ...phrases,
@@ -129,6 +135,8 @@ class _Brouillon {
       mot: texte,
       categorie: categorie,
       contexte: contexte.text.trim(),
+      traduction: traduction.text.trim(),
+      emoji: emoji.text.trim(),
       formes: verbe && f.any((x) => x.isNotEmpty)
           ? f
           : garde?.formes ?? const [],
@@ -262,9 +270,15 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
   /// Jour du bilan choisi par le parent, ou déjà enregistré.
   late String _dateBilan = _depart.dateBilan;
 
-  /// Le jour affiché : choisi, sinon le lundi qui suit l'ajout.
+  /// Le jour affiché : choisi, sinon le lundi (ou vendredi en anglais) qui
+  /// suit l'ajout.
   DateTime get _bilan => dateDuBilan(
-    DicteeModel(mots: const [], ajoutee: _ajoutee, dateBilan: _dateBilan),
+    DicteeModel(
+      langue: _langue,
+      mots: const [],
+      ajoutee: _ajoutee,
+      dateBilan: _dateBilan,
+    ),
   )!;
 
   /// La dictée telle qu'elle est saisie.
@@ -431,7 +445,8 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
       return;
     }
     final manquants = motsNonCouverts(dictee).length;
-    if (manquants > 0) {
+    final ignorePhrases = _langue == 'en' && dictee.phrases.isEmpty;
+    if (!ignorePhrases && manquants > 0) {
       if (!await _confirmerMotsManquants(manquants)) return;
       if (!mounted) return;
     }
@@ -558,6 +573,19 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
               ],
               onChanged: (v) => setState(() => b.categorie = v ?? b.categorie),
             ),
+            if (_langue == 'en') ...[
+              const SizedBox(height: 4),
+              _champ(
+                b.traduction,
+                'Traduction en français (indice)',
+                key: Key('traduction_$i'),
+              ),
+              _champ(
+                b.emoji,
+                'Emoji (facultatif, ex : 🚌)',
+                key: Key('emoji_$i'),
+              ),
+            ],
             const SizedBox(height: 4),
             _champ(b.contexte, 'Phrase dite avec le mot', lignes: 2),
             if (b.categorie == 'verbe')
@@ -615,9 +643,11 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          '📅 Dictée bilan à l\'école',
-          style: TextStyle(fontWeight: FontWeight.bold),
+        Text(
+          _langue == 'en'
+              ? '📅 English test à l\'école'
+              : '📅 Dictée bilan à l\'école',
+          style: const TextStyle(fontWeight: FontWeight.bold),
         ),
         DropdownButton<String>(
           key: const Key('date_bilan'),
@@ -650,6 +680,19 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
     ]),
     builder: (_, _) {
       final dictee = _saisie();
+      if (_langue == 'en' && dictee.phrases.isEmpty) {
+        return const Padding(
+          key: Key('couverture'),
+          padding: EdgeInsets.only(bottom: 8),
+          child: Text(
+            '🇬🇧 Liste d\'anglais : les phrases sont facultatives.',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              color: LaboPalette.good,
+            ),
+          ),
+        );
+      }
       final manquants = motsNonCouverts(dictee);
       final inutiles = [
         for (final m in dictee.mots)

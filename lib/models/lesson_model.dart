@@ -293,6 +293,11 @@ class MotDictee {
   /// Verbes seulement (facultatif, depuis 2.0.26) : phrases à sujet nom.
   final List<PhraseNom> phrasesNoms;
 
+  /// Anglais seulement (facultatif, depuis 2.0.35) : traduction française et
+  /// emoji servant d'indice.
+  final String traduction;
+  final String emoji;
+
   const MotDictee({
     required this.mot,
     required this.categorie,
@@ -300,6 +305,8 @@ class MotDictee {
     this.formes = const [],
     this.phrasesFormes = const [],
     this.phrasesNoms = const [],
+    this.traduction = '',
+    this.emoji = '',
   });
 
   bool get estVerbe => categorie == 'verbe';
@@ -312,6 +319,8 @@ class MotDictee {
     if (phrasesFormes.isNotEmpty) 'phrasesFormes': phrasesFormes,
     if (phrasesNoms.isNotEmpty)
       'phrasesNoms': [for (final p in phrasesNoms) p.toJson()],
+    if (traduction.isNotEmpty) 'traduction': traduction,
+    if (emoji.isNotEmpty) 'emoji': emoji,
   };
 
   /// null si l'entrée n'a pas de mot (ne lève jamais d'exception).
@@ -330,6 +339,8 @@ class MotDictee {
         if (noms is List)
           for (final p in noms) ?PhraseNom.tryFromJson(p),
       ],
+      traduction: _texte(json['traduction']),
+      emoji: _texte(json['emoji']),
     );
   }
 }

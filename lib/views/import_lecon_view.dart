@@ -55,6 +55,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
   final _precisionController = TextEditingController();
   final _codeController = TextEditingController();
   bool _feuilleDictee = false;
+  bool _listeAnglais = false;
 
   final List<PhotoLecon> _photos = [];
   String? _cleGemini;
@@ -155,7 +156,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
           apiKey: cle,
           photos: List.of(_photos),
           commentaireParent: _precisionController.text,
-          feuilleDictee: _feuilleDictee,
+          feuilleDictee: _feuilleDictee || _listeAnglais,
           nouveauClient: widget.nouveauClient ?? http.Client.new,
         ),
       ),
@@ -255,6 +256,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
         photos: List.of(_photos),
         commentaireParent: _precisionController.text,
         feuilleDictee: _feuilleDictee,
+        listeAnglais: _listeAnglais,
         modelePrefere: _modelePrefere,
         modelesEnQuota: await lireModelesGeminiEnQuota(),
         client: client,
@@ -430,7 +432,11 @@ class _ImportLeconViewState extends State<ImportLeconView> {
   /// si une clé est enregistrée. En cas d'échec, elle est gardée telle quelle.
   Future<LeconImportee> _completerDicteeCollee(LeconImportee res) async {
     final d = res.lecon.dictee;
-    if (d == null || motsNonCouverts(d).isEmpty) return res;
+    if (d == null ||
+        (d.langue == 'en' && d.phrases.isEmpty) ||
+        motsNonCouverts(d).isEmpty) {
+      return res;
+    }
     setState(() => _enCours = true);
     http.Client? client;
     try {
@@ -628,8 +634,24 @@ class _ImportLeconViewState extends State<ImportLeconView> {
           value: _feuilleDictee,
           onChanged: _enCours
               ? null
-              : (v) => setState(() => _feuilleDictee = v),
+              : (v) => setState(() {
+                  _feuilleDictee = v;
+                  if (v) _listeAnglais = false;
+                }),
           title: const Text('📝 C\'est la feuille de dictée de la semaine'),
+        ),
+        SwitchListTile(
+          key: const Key('switch_anglais'),
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          value: _listeAnglais,
+          onChanged: _enCours
+              ? null
+              : (v) => setState(() {
+                  _listeAnglais = v;
+                  if (v) _feuilleDictee = false;
+                }),
+          title: const Text('🇬🇧 C\'est une liste d\'anglais (English test)'),
         ),
         if (_feuilleDictee)
           const Padding(
@@ -713,7 +735,10 @@ class _ImportLeconViewState extends State<ImportLeconView> {
         ],
         if (_controle != null && !_completionCollee) ...[
           const SizedBox(height: 12),
-          AttenteGemini(controle: _controle!, dictee: _feuilleDictee),
+          AttenteGemini(
+            controle: _controle!,
+            dictee: _feuilleDictee || _listeAnglais,
+          ),
         ],
         if (_erreurPhoto != null) ...[
           const SizedBox(height: 10),

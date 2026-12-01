@@ -81,9 +81,12 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
     return Scaffold(
       backgroundColor: LaboPalette.paper,
       appBar: AppBar(
-        title: const Text(
-          'Dictée',
-          style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
+        title: Text(
+          d.langue == 'en' ? '🇬🇧 English test' : 'Dictée',
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+            color: Colors.white,
+          ),
         ),
         backgroundColor: Theme.of(context).colorScheme.primary,
         iconTheme: const IconThemeData(color: Colors.white),
@@ -118,8 +121,12 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                 if (bilan != null)
                   Text(
                     ecartJours(widget.horloge(), bilan) < 0
-                        ? '📅 Dictée bilan passée (${libelleJour(bilan)})'
-                        : '📅 Dictée bilan : ${libelleJour(bilan)}',
+                        ? (d.langue == 'en'
+                              ? '📅 English test passé (${libelleJour(bilan)})'
+                              : '📅 Dictée bilan passée (${libelleJour(bilan)})')
+                        : (d.langue == 'en'
+                              ? '📅 English test : ${libelleJour(bilan)}'
+                              : '📅 Dictée bilan : ${libelleJour(bilan)}'),
                   ),
                 if (d.regle.isNotEmpty) ...[
                   const SizedBox(height: 12),

@@ -321,7 +321,10 @@ class _LigneLecon extends StatelessWidget {
                             Text(
                               [
                                 ref.matiere,
-                                if (ref.lecon.estDictee) 'Dictée',
+                                if (ref.lecon.estDictee)
+                                  ref.lecon.dictee!.langue == 'en'
+                                      ? 'English test'
+                                      : 'Dictée',
                                 ?ref.lecon.code,
                               ].join(' · '),
                               style: const TextStyle(

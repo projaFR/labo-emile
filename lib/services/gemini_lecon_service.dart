@@ -607,7 +607,7 @@ Règles strictes :
          "phrasesFormes": ["J'admire la mer.", "Tu admires la mer.", "Il admire la mer.", "Nous admirons la mer.", "Vous admirez la mer.", "Ils admirent la mer."],
          "phrasesNoms": [{"phrase": "La fée admire le château.", "pronom": "elle"}, {"phrase": "Les gens admirent les palais.", "pronom": "ils"}]}
       ]}}
-   - "matiere" : "Français", ou "Anglais" avec "langue": "en" pour une liste de mots anglais.
+   - "matiere" : "Français", ou "Anglais" avec "langue": "en" pour une liste de mots anglais (dans ce cas : "regle" = thème court comme "Les transports", chaque mot a aussi "traduction" en français comme "le bus" et "emoji" comme "🚌", et "phrases": [] sauf s'il y a de vraies phrases anglaises sur la feuille).
    - "titre" : le titre de la feuille (avec le code au début s'il y en a un).
    - "regle" : s'il y a un encadré « À retenir », recopie TOUT son contenu fidèlement, mot pour mot, avec tous ses exemples, sans résumer ni couper (un retour à la ligne entre deux points ; les sons restent entre crochets, comme [k]). Sans cet encadré : la règle de la semaine, en une ou deux phrases simples (celle de la feuille, sinon celle que le titre annonce).
    - "mots" : TOUS les mots de la liste, dans l'ordre, sans en oublier ni en ajouter. Lis chaque colonne.
@@ -758,6 +758,7 @@ Future<LeconImportee> genererLeconDepuisPhotos({
   required List<PhotoLecon> photos,
   String commentaireParent = '',
   bool feuilleDictee = false,
+  bool listeAnglais = false,
   String? modelePrefere,
   String? modeleUnique,
   Set<String> modelesEnQuota = const {},
@@ -781,7 +782,14 @@ Future<LeconImportee> genererLeconDepuisPhotos({
   final doitFermer = client == null;
   try {
     final precision = commentaireParent.trim();
-    final demande = feuilleDictee
+    final demande = listeAnglais
+        ? 'Ces photos sont une liste de mots d\'ANGLAIS à apprendre (English '
+              'test du vendredi) : renvoie le JSON au format dictée (champ '
+              '"dictee") avec "matiere": "Anglais", "langue": "en", "regle" '
+              'égal au thème court, pour chaque mot sa "traduction" en '
+              'français et un "emoji" clair, et "phrases": [] (sauf s\'il y '
+              'a de vraies phrases anglaises sur la feuille).'
+        : feuilleDictee
         ? 'Ces photos sont la feuille de DICTÉE de la semaine (la liste de '
               'mots à apprendre et, parfois, la fiche de lecture avec son '
               'encadré « À retenir ») : renvoie le JSON au format dictée '
@@ -828,7 +836,11 @@ Future<LeconImportee> genererLeconDepuisPhotos({
     controle?._verifier();
     Future<LeconImportee> completer(LeconImportee res, String repondu) async {
       final d = res.lecon.dictee;
-      if (d == null || modeleUnique != null) return res;
+      if (d == null ||
+          modeleUnique != null ||
+          (d.langue == 'en' && d.phrases.isEmpty)) {
+        return res;
+      }
       final suite = await completerPhrasesDictee(
         apiKey: cle,
         dictee: d,

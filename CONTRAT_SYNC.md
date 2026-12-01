@@ -61,9 +61,10 @@ Objet `dictee` :
 
 - `langue` : `fr` ou `en`. `categorie` : `nom`, `adjectif`, `verbe`, `mot outil`.
 - `mot` : tel qu'écrit sur la feuille, avec son déterminant.
+- `traduction`, `emoji` (facultatifs, depuis 2.0.35, anglais) : traduction française et emoji d'indice pour un mot d'English test.
 - `formes` : présent aux 6 personnes, pronom compris (verbes seulement) ; `phrasesFormes` : une phrase par forme, même ordre.
-- `phrases` : phrases de la dictée bilan blanche, sans limite de nombre ; depuis 2.0.26, elles doivent employer tous les mots (environ 5 à 8). `ajoutee` : la dictée la plus récente est « la dictée de la semaine ».
-- `dateBilan` (facultatif, 2.0.26) : jour `AAAA-MM-JJ` de la dictée bilan à l'école. Absent ou invalide = le lundi qui suit `ajoutee` ; sans `ajoutee`, pas de calendrier.
+- `phrases` : phrases de la dictée bilan blanche, sans limite de nombre ; depuis 2.0.26, elles doivent employer tous les mots (environ 5 à 8). `ajoutee` : la dictée la plus récente est « la dictée de la semaine » (séparée pour `fr` et `en` depuis 2.0.35).
+- `dateBilan` (facultatif, 2.0.26) : jour `AAAA-MM-JJ` de la dictée bilan à l'école. Absent ou invalide = le lundi qui suit `ajoutee` en français, ou le vendredi suivant en anglais (depuis 2.0.35) ; sans `ajoutee`, pas de calendrier.
 - `phrasesNoms` (facultatif, verbes, 2.0.26) : phrases à sujet nom, 3e personne du singulier et du pluriel. La phrase commence par le sujet, suivi de la forme de `formes[2]` ou `formes[5]` (c'est ce qui donne la personne). `pronom` (facultatif) sert à l'indice. Un simple texte est accepté à la place de l'objet. Absent = phrases à pronom seulement.
 
 ### Exercice sur la règle (dictées, 2.0.29)

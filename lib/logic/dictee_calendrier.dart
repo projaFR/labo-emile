@@ -25,13 +25,21 @@ int ecartJours(DateTime de, DateTime a) => DateTime.utc(
 DateTime lundiSuivant(DateTime d) =>
     DateTime(d.year, d.month, d.day + 8 - d.weekday);
 
+/// Le vendredi strictement après [d].
+DateTime vendrediSuivant(DateTime d) {
+  final diff = (DateTime.friday - d.weekday + 7) % 7;
+  return DateTime(d.year, d.month, d.day + (diff == 0 ? 7 : diff));
+}
+
 /// Jour de la dictée bilan : celui choisi par le parent, sinon le lundi qui
-/// suit l'ajout de la feuille. null pour une ancienne dictée sans date.
+/// suit l'ajout de la feuille (ou le vendredi suivant en anglais). null pour
+/// une ancienne dictée sans date.
 DateTime? dateDuBilan(DicteeModel d) {
   final choisie = lireJour(d.dateBilan);
   if (choisie != null) return choisie;
   final ajout = lireJour(d.ajoutee);
-  return ajout == null ? null : lundiSuivant(ajout);
+  if (ajout == null) return null;
+  return d.langue == 'en' ? vendrediSuivant(ajout) : lundiSuivant(ajout);
 }
 
 const List<String> _jours = [

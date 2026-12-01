@@ -41,6 +41,13 @@ class AujourdhuiView extends StatelessWidget {
   final VoidCallback? onLancerTables;
   final VoidCallback? onOuvrirTables;
 
+  /// English test de la semaine (séparé de la dictée en français).
+  final LeconRef? anglais;
+  final ActiviteDictee? activiteAnglais;
+  final int nbMotsAnglaisARevoir;
+  final VoidCallback? onAnglais;
+  final VoidCallback? onToutesAnglais;
+
   const AujourdhuiView({
     super.key,
     required this.diamants,
@@ -64,11 +71,17 @@ class AujourdhuiView extends StatelessWidget {
     this.maitriseTableDuMoment = 0,
     this.onLancerTables,
     this.onOuvrirTables,
+    this.anglais,
+    this.activiteAnglais,
+    this.nbMotsAnglaisARevoir = 0,
+    this.onAnglais,
+    this.onToutesAnglais,
   });
 
   @override
   Widget build(BuildContext context) {
     final aTables = configTables != null && configTables!.tableDuMoment > 0;
+    final aAnglais = anglais != null && activiteAnglais != null;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -99,6 +112,16 @@ class AujourdhuiView extends StatelessWidget {
           ),
           const SizedBox(height: 16),
         ],
+        if (aAnglais) ...[
+          CarteAnglais(
+            titre: anglais!.lecon.titre,
+            activite: activiteAnglais!,
+            nbARevoir: nbMotsAnglaisARevoir,
+            onCommencer: onAnglais,
+            onToutes: onToutesAnglais,
+          ),
+          const SizedBox(height: 16),
+        ],
         if (aTables) ...[
           CarteTables(
             table: configTables!.tableDuMoment,
@@ -109,7 +132,10 @@ class AujourdhuiView extends StatelessWidget {
           const SizedBox(height: 16),
         ],
         if (leconDuSoir == null)
-          dictee == null && evaluationsUrgentes.isEmpty && !aTables
+          dictee == null &&
+                  !aAnglais &&
+                  evaluationsUrgentes.isEmpty &&
+                  !aTables
               ? const _CarteVide()
               : const SizedBox.shrink()
         else
@@ -667,6 +693,87 @@ class CarteTables extends StatelessWidget {
               onPressed: onToutes,
               child: const Text('Toutes les tables'),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Carte « English test » de la semaine (séparée de la dictée en français).
+class CarteAnglais extends StatelessWidget {
+  final String titre;
+  final ActiviteDictee activite;
+  final int nbARevoir;
+  final VoidCallback? onCommencer;
+  final VoidCallback? onToutes;
+
+  const CarteAnglais({
+    super.key,
+    required this.titre,
+    required this.activite,
+    required this.nbARevoir,
+    required this.onCommencer,
+    required this.onToutes,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('carte_anglais_accueil'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE8EAF6),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.indigo.shade400, width: 2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '🇬🇧 English test',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+              color: Colors.indigo.shade900,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            titre,
+            style: const TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.w900,
+              color: LaboPalette.ink,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Aujourd\'hui : ${activite.icone} ${activite.nom}'
+            '${nbARevoir > 0 ? '  ·  $nbARevoir à revoir' : ''}',
+            style: const TextStyle(fontSize: 15, color: LaboPalette.ink),
+          ),
+          const SizedBox(height: 10),
+          ElevatedButton(
+            key: const Key('commencer_anglais'),
+            onPressed: onCommencer,
+            style: ElevatedButton.styleFrom(
+              minimumSize: const Size.fromHeight(54),
+              backgroundColor: Colors.indigo.shade700,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(28),
+              ),
+            ),
+            child: const Text(
+              'Let\'s go !',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+          ),
+          TextButton(
+            key: const Key('toutes_anglais'),
+            onPressed: onToutes,
+            child: const Text('Toutes les activités'),
+          ),
         ],
       ),
     );

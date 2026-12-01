@@ -410,6 +410,20 @@ LeconRef? dicteeCourante(List<LeconRef> lecons) {
   return meilleure;
 }
 
+/// La dictée / liste de la semaine pour une langue donnée (`'fr'` ou `'en'`).
+LeconRef? dicteeCouranteParLangue(List<LeconRef> lecons, String langue) {
+  LeconRef? meilleure;
+  for (final r in lecons) {
+    final d = r.lecon.dictee;
+    if (d == null || d.mots.isEmpty || d.langue != langue) continue;
+    if (meilleure == null ||
+        d.ajoutee.compareTo(meilleure.lecon.dictee!.ajoutee) >= 0) {
+      meilleure = r;
+    }
+  }
+  return meilleure;
+}
+
 // ── Questions d'une séance ──────────────────────────────────────────────────
 
 enum TypeItem { mot, forme, phrase, tableau }
@@ -461,6 +475,10 @@ class ItemDictee {
   /// Verbes d'une dictée en français (indices sur le sujet).
   final bool francais;
 
+  /// Anglais : traduction française et emoji servant d'indice.
+  final String traduction;
+  final String emoji;
+
   const ItemDictee({
     required this.type,
     required this.cle,
@@ -480,6 +498,8 @@ class ItemDictee {
     this.lignes = const [],
     this.regulierEr = false,
     this.francais = false,
+    this.traduction = '',
+    this.emoji = '',
   });
 
   /// La réponse avec son pronom (« tu admires »).
@@ -609,6 +629,22 @@ String _indiceMot(MotDictee m) {
 ItemDictee itemMot(MotChoisi c, {String decouvre = ''}) {
   final m = c.mot;
   final mot = _avecPoint(m.mot);
+  final anglais = c.langue == 'en';
+  final String consigne;
+  final String indice;
+  if (anglais) {
+    consigne = m.traduction.isNotEmpty
+        ? 'Écris ce mot en anglais.'
+        : 'Écoute et écris en anglais.';
+    indice = m.traduction.isNotEmpty
+        ? 'En français : « ${m.traduction} ». Regarde les lettres en rouge.'
+        : 'Écoute bien le mot anglais et regarde les lettres en rouge.';
+  } else {
+    consigne = m.categorie == 'nom'
+        ? 'Écoute et écris, avec le petit mot devant.'
+        : 'Écoute et écris.';
+    indice = _indiceMot(m);
+  }
   return ItemDictee(
     type: TypeItem.mot,
     cle: c.cle,
@@ -616,12 +652,12 @@ ItemDictee itemMot(MotChoisi c, {String decouvre = ''}) {
     aDire: m.contexte.isEmpty
         ? '$mot $mot'
         : '$mot ${_avecPoint(m.contexte)} $mot',
-    consigne: m.categorie == 'nom'
-        ? 'Écoute et écris, avec le petit mot devant.'
-        : 'Écoute et écris.',
-    indice: _indiceMot(m),
+    consigne: consigne,
+    indice: indice,
     ancien: c.ancien,
     decouvre: decouvre,
+    traduction: m.traduction,
+    emoji: m.emoji,
   );
 }
 

@@ -799,7 +799,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // ── Dictée ───────────────────────────────────────────────────────────────
   LeconRef? get _dicteeDeLaSemaine =>
-      dicteeCourante(_toutesDuNiveau) ?? dicteeCourante(_toutes);
+      dicteeCouranteParLangue(_toutesDuNiveau, 'fr') ??
+      dicteeCouranteParLangue(_toutes, 'fr');
+
+  LeconRef? get _anglaisDeLaSemaine =>
+      dicteeCouranteParLangue(_toutesDuNiveau, 'en') ??
+      dicteeCouranteParLangue(_toutes, 'en');
 
   Future<void> _lancerDictee(LeconRef r, ActiviteDictee activite) async {
     final d = r.lecon.dictee!;
@@ -1486,6 +1491,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 dictee.lecon.dictee!,
                 _motsVus[dictee.lecon.titre] ?? const {},
               );
+        final anglais = _anglaisDeLaSemaine;
+        final activiteAnglais = anglais == null
+            ? null
+            : proposerActivite(
+                widget.horloge(),
+                anglais.lecon.dictee!,
+                _motsVus[anglais.lecon.titre] ?? const {},
+              );
         final etoilesSoir = soir == null
             ? const [false, false, false]
             : _etoilesDe(soir.lecon.titre);
@@ -1499,7 +1512,7 @@ class _HomeScreenState extends State<HomeScreen> {
           evaluationsUrgentes: urgentes,
           aDictee: dictee != null,
           aTables: _configTables.tableDuMoment > 0,
-          aAnglais: false,
+          aAnglais: anglais != null,
           aLecon: soir != null,
           leconTerminee: nombreEtapesFaites(etoilesSoir) >= 3,
           nbARevoir: nbARevoir,
@@ -1515,6 +1528,17 @@ class _HomeScreenState extends State<HomeScreen> {
           },
           onToutesDictee: () {
             if (dictee != null) _ouvrirHub(dictee);
+          },
+          anglais: anglais,
+          activiteAnglais: activiteAnglais,
+          nbMotsAnglaisARevoir: anglais == null
+              ? 0
+              : nbARevoirLecon(_memoire, anglais.lecon),
+          onAnglais: () {
+            if (anglais != null) _lancerDictee(anglais, activiteAnglais!);
+          },
+          onToutesAnglais: () {
+            if (anglais != null) _ouvrirHub(anglais);
           },
           diamants: _totalDiamonds,
           leconDuSoir: soir,
