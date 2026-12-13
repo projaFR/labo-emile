@@ -41,7 +41,7 @@ sister sistre sisther; mother mothre motherr; father fahter fathre
 baby babi babey; family familly famile; grandma grandmma grandmaa
 grandpa grandppa grandpaa; grandmother grandmothre grandmoter
 grandfather grandfahter grandfathre; uncle uncel unkle; aunt aunte annt
-cousin cousine cusin; friend freind frend; boy boye boyy; girl gril girll
+cousin cousine cusin; friend freind frend; boy boye boyy; girl gerl girll
 woman womann woeman; child chiled chilld
 school scool shool; book bouk boook; pen pehn pennn; pencil pencel pensil
 rubber ruber rubbor; ruler ruller rulor; bag bagg baag; table tabel tabble
@@ -50,7 +50,7 @@ classroom clasroom classrom; glue glew gluu; scissors sissors scisors
 paper papper payper; door doar doore; window windo windou
 computer compyuter computter; playground playgroud plaground
 bus buhs busse; car cahr caar; train trian trayn; plane plaine plaen
-boat baot boate; bike bik biek; bicycle bycicle bicicle; taxi taxy taksi
+boat baot boate; bike bik biek; bicycle bycicle bicicle; taxi taxxi taksi
 lorry lorri lorrey; truck truk trukc; ship shipp shiip
 helicopter helicopte helicoptor; motorbike motorbik moterbike
 rocket rocet roket; underground undergroud undergrond

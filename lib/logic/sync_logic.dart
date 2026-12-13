@@ -770,6 +770,15 @@ ProgressionSync convertirProgressionDictees(
   );
 }
 
+/// Toutes les étoiles de [distantes] sont déjà dans [ici].
+bool _etoilesDejaLa(List<bool>? distantes, List<bool>? ici) {
+  if (distantes == null || ici == null) return false;
+  for (var i = 0; i < distantes.length; i++) {
+    if (distantes[i] && !(i < ici.length && ici[i])) return false;
+  }
+  return true;
+}
+
 ResultatFusionProgression fusionnerProgression(
   ProgressionSync locale,
   ProgressionSync? distante, {
@@ -802,29 +811,25 @@ ResultatFusionProgression fusionnerProgression(
   );
   final distanteOrigine = distante;
   if (distante != null) {
-    // Une appli 2.0.40 qui réécrit le document perd le marqueur d'anglais : si
-    // elle ne fait que nous renvoyer des étoiles que nous avons déjà, il n'y a
-    // rien d'ancien à convertir (pas de Bronze offert par erreur).
-    bool dejaIci(String t) {
-      final la = distanteOrigine!.etoiles[t];
-      final ici = localeOrigine.etoiles[t];
-      if (!localeOrigine.dictees.estConvertieEn || la == null || ici == null) {
-        return false;
-      }
-      for (var i = 0; i < la.length; i++) {
-        if (la[i] && !(i < ici.length && ici[i])) return false;
-      }
-      return true;
-    }
+    // Une ancienne appli qui réécrit le document perd un marqueur (2.0.37 : les
+    // deux, 2.0.40 : celui d'anglais) : si elle ne fait que nous renvoyer des
+    // étoiles que nous avons déjà, il n'y a rien d'ancien à convertir (pas de
+    // Bronze offert par erreur).
+    Set<String> aConvertir(Set<String> titres, bool convertiIci) => {
+      for (final t in titres)
+        if (!convertiIci ||
+            !_etoilesDejaLa(
+              distanteOrigine!.etoiles[t],
+              localeOrigine.etoiles[t],
+            ))
+          t,
+    };
 
     distante = convertirProgressionDictees(
       distante,
-      titresFr,
+      aConvertir(titresFr, localeOrigine.dictees.estConvertie),
       maintenant,
-      titresEn: {
-        for (final t in titresEn)
-          if (!dejaIci(t)) t,
-      },
+      titresEn: aConvertir(titresEn, localeOrigine.dictees.estConvertieEn),
     );
   }
   final choix = _choisirProgression(locale, distante, horloge: horloge);

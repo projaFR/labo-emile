@@ -322,6 +322,22 @@ void main() {
   ok(r4.fusionnee.dictees.medailles[fr2]!.bronzeDejaFaite,
       'la dictée qui n\'avait qu\'une ancienne étoile sur l\'ancienne appli : Bronze');
 
+  // Une 2.0.37 qui réécrit le document avec nos propres étoiles neuves : pas
+  // de Bronze offert.
+  final neuve = prog(
+    etoiles: {fr: [true, false, false]},
+    dictees: const DonneesDictees(convertieLe: 'T1', convertieEnLe: 'T1'),
+  );
+  final echo = fusion(
+    neuve,
+    ProgressionSync.tryFromJsonString(
+      ancienneVersionRelit(neuve.toJsonString()),
+    ),
+  );
+  ok(echo.fusionnee.etoiles[fr]![0], 'étoile neuve gardée après aller-retour');
+  ok(echo.fusionnee.dictees.medailles[fr] == null,
+      'aller-retour par une 2.0.37 : aucun Bronze offert');
+
   // Nouvelle appli qui lit un document d'ancienne appli (sans `dictees`).
   ok(ProgressionSync.tryFromJsonString(ancienneVersionRelit(json))!.etoiles.containsKey(fr),
       'format ancien lu');
