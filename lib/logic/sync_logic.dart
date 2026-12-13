@@ -727,20 +727,24 @@ ProgressionSync appliquerRenommages(
   );
 }
 
-/// Convertit en mémoire les anciennes étoiles de dictée de [p] si [p] n'est pas
-/// encore marquée comme convertie : médaille Bronze « déjà faite », étoiles
-/// remises à zéro, marqueur posé à [maintenant]. Sans effet sur une
-/// progression déjà convertie (donc idempotente) et sur les dictées d'anglais.
+/// Convertit en mémoire les anciennes étoiles de dictée de [p] : médaille
+/// Bronze « déjà faite », étoiles remises à zéro, marqueur posé à
+/// [maintenant]. Le français ([titresFr]) et l'anglais ([titresEn], ignoré
+/// s'il est absent) ont chacun leur marqueur : sans effet sur ce qui est déjà
+/// converti (donc idempotente).
 ProgressionSync convertirProgressionDictees(
   ProgressionSync p,
   Set<String> titresFr,
-  String maintenant,
-) {
-  if (p.dictees.estConvertie) return p;
+  String maintenant, {
+  Set<String>? titresEn,
+}) {
+  final fr = !p.dictees.estConvertie;
+  final en = titresEn != null && !p.dictees.estConvertieEn;
+  if (!fr && !en) return p;
   final r = convertirAnciennesEtoiles(
     etoiles: p.etoiles,
     medailles: p.dictees.medailles,
-    titresFr: titresFr,
+    titres: {if (fr) ...titresFr, if (en) ...titresEn},
   );
   return ProgressionSync(
     diamants: p.diamants,
@@ -759,7 +763,8 @@ ProgressionSync convertirProgressionDictees(
     evaluations: p.evaluations,
     tablesConfig: p.tablesConfig,
     dictees: p.dictees.copieAvec(
-      convertieLe: maintenant,
+      convertieLe: fr ? maintenant : null,
+      convertieEnLe: en ? maintenant : null,
       medailles: r.medailles,
     ),
   );
@@ -785,10 +790,42 @@ ResultatFusionProgression fusionnerProgression(
     for (final l in lecons)
       if (l.estDictee && l.dictee!.langue != 'en') l.titre,
   };
-  locale = convertirProgressionDictees(locale, titresFr, maintenant);
+  final titresEn = {
+    for (final l in [...lecons, ...leconsBase])
+      if (l.estDictee && l.dictee!.langue == 'en') l.titre,
+  };
+  locale = convertirProgressionDictees(
+    locale,
+    titresFr,
+    maintenant,
+    titresEn: titresEn,
+  );
   final distanteOrigine = distante;
   if (distante != null) {
-    distante = convertirProgressionDictees(distante, titresFr, maintenant);
+    // Une appli 2.0.40 qui réécrit le document perd le marqueur d'anglais : si
+    // elle ne fait que nous renvoyer des étoiles que nous avons déjà, il n'y a
+    // rien d'ancien à convertir (pas de Bronze offert par erreur).
+    bool dejaIci(String t) {
+      final la = distanteOrigine!.etoiles[t];
+      final ici = localeOrigine.etoiles[t];
+      if (!localeOrigine.dictees.estConvertieEn || la == null || ici == null) {
+        return false;
+      }
+      for (var i = 0; i < la.length; i++) {
+        if (la[i] && !(i < ici.length && ici[i])) return false;
+      }
+      return true;
+    }
+
+    distante = convertirProgressionDictees(
+      distante,
+      titresFr,
+      maintenant,
+      titresEn: {
+        for (final t in titresEn)
+          if (!dejaIci(t)) t,
+      },
+    );
   }
   final choix = _choisirProgression(locale, distante, horloge: horloge);
   // Les renommages, évaluations et tables des deux côtés sont toujours gardés,

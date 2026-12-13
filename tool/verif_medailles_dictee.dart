@@ -220,7 +220,7 @@ void main() {
   final conv = convertirAnciennesEtoiles(
     etoiles: anciennes,
     medailles: const {},
-    titresFr: {fr, fr2},
+    titres: {fr, fr2},
   );
   ok(conv.nb == 1, 'une seule dictée avait une étoile');
   ok(conv.etoiles[fr]!.every((x) => !x), 'étoiles de la dictée remises à zéro');
@@ -232,7 +232,7 @@ void main() {
   final conv2 = convertirAnciennesEtoiles(
     etoiles: conv.etoiles,
     medailles: conv.medailles,
-    titresFr: {fr, fr2},
+    titres: {fr, fr2},
   );
   ok(conv2.nb == 0 && conv2.medailles[fr] == conv.medailles[fr], 'idempotente');
 
@@ -255,7 +255,7 @@ void main() {
   // les anciennes étoiles de B ne reviennent pas, les nouvelles de A restent.
   final appA = prog(
     etoiles: {fr: [true, false, false], en: [true, false, false]}, // ⭐1 nouveau
-    dictees: c1.dictees.copieAvec(),
+    dictees: c1.dictees.copieAvec(convertieEnLe: 'T1'),
   );
   final appB = prog(etoiles: {fr: [true, true, true], fr2: [true, false, false], en: [false, true, false]});
   final r1 = fusion(appA, appB);
@@ -264,7 +264,9 @@ void main() {
   ok(r1.fusionnee.etoiles[fr2]!.every((x) => !x), 'ancienne étoile de B convertie');
   ok(r1.fusionnee.dictees.medailles[fr2]!.bronzeDejaFaite, 'B : Bronze déjà faite');
   ok(r1.fusionnee.dictees.medailles[fr]!.a(MedailleDictee.bronze), 'A et B : Bronze');
-  ok(r1.fusionnee.etoiles[en]!.toString() == '[true, true, false]', 'anglais fusionné comme avant');
+  ok(r1.fusionnee.etoiles[en]!.toString() == '[true, false, false]',
+      'anglais : l\'ancienne étoile de B ne revient pas (2.0.41)');
+  ok(r1.fusionnee.dictees.medailles[en]!.bronzeDejaFaite, 'anglais : Bronze');
   ok(r1.doitEnvoyer, 'le résultat est renvoyé dans Firestore');
   // Même résultat dans l'autre sens (commutatif).
   final r1b = fusion(appB, appA);

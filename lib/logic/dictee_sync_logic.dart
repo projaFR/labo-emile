@@ -31,6 +31,9 @@ import 'dictee_medailles_logic.dart';
 class DonneesDictees {
   /// Marqueur de la conversion (horodatage ISO) ; null = pas encore convertie.
   final String? convertieLe;
+
+  /// Même marqueur pour les anciennes étoiles d'anglais (2.0.41).
+  final String? convertieEnLe;
   final Map<String, MedaillesDictee> medailles;
   final Map<String, List<SeanceRouges>> rouges;
   final Map<String, Map<String, List<EssaiMotRouge>>> reussites;
@@ -39,6 +42,7 @@ class DonneesDictees {
 
   const DonneesDictees({
     this.convertieLe,
+    this.convertieEnLe,
     this.medailles = const {},
     this.rouges = const {},
     this.reussites = const {},
@@ -47,9 +51,11 @@ class DonneesDictees {
   });
 
   bool get estConvertie => convertieLe != null;
+  bool get estConvertieEn => convertieEnLe != null;
 
   bool get estVide =>
       convertieLe == null &&
+      convertieEnLe == null &&
       medailles.isEmpty &&
       rouges.isEmpty &&
       reussites.isEmpty &&
@@ -58,9 +64,11 @@ class DonneesDictees {
 
   DonneesDictees copieAvec({
     String? convertieLe,
+    String? convertieEnLe,
     Map<String, MedaillesDictee>? medailles,
   }) => DonneesDictees(
     convertieLe: convertieLe ?? this.convertieLe,
+    convertieEnLe: convertieEnLe ?? this.convertieEnLe,
     medailles: medailles ?? this.medailles,
     rouges: rouges,
     reussites: reussites,
@@ -84,6 +92,7 @@ class DonneesDictees {
     return {
       'v': 1,
       if (convertieLe != null) 'convertieLe': convertieLe,
+      if (convertieEnLe != null) 'convertieEnLe': convertieEnLe,
       if (titresMed.isNotEmpty)
         'medailles': {for (final t in titresMed) t: medailles[t]!.toJson()},
       if (titresRouges.isNotEmpty)
@@ -161,6 +170,10 @@ class DonneesDictees {
                 (v['convertieLe'] as String).isNotEmpty
             ? v['convertieLe'] as String
             : null,
+        convertieEnLe: v['convertieEnLe'] is String &&
+                (v['convertieEnLe'] as String).isNotEmpty
+            ? v['convertieEnLe'] as String
+            : null,
         medailles: medailles,
         rouges: rouges,
         reussites: reussites,
@@ -179,6 +192,7 @@ class DonneesDictees {
       ?a.convertieLe,
       ?b.convertieLe,
     ]..sort();
+    final marqueursEn = [?a.convertieEnLe, ?b.convertieEnLe]..sort();
     final medailles = <String, MedaillesDictee>{};
     for (final t in {...a.medailles.keys, ...b.medailles.keys}) {
       medailles[t] = (a.medailles[t] ?? const MedaillesDictee()).fusion(
@@ -207,6 +221,7 @@ class DonneesDictees {
     }
     return DonneesDictees(
       convertieLe: marqueurs.isEmpty ? null : marqueurs.first,
+      convertieEnLe: marqueursEn.isEmpty ? null : marqueursEn.first,
       medailles: medailles,
       rouges: rouges,
       reussites: reussites,
@@ -234,6 +249,7 @@ class DonneesDictees {
 
     return DonneesDictees(
       convertieLe: convertieLe,
+      convertieEnLe: convertieEnLe,
       medailles: deplacer(medailles, (x, y) => x.fusion(y)),
       rouges: deplacer(rouges, (x, y) => fusionnerSeances(x, y)),
       reussites: deplacer(reussites, (x, y) {
@@ -319,19 +335,19 @@ class ResultatConversion {
   const ResultatConversion(this.etoiles, this.medailles, this.nb);
 }
 
-/// Chaque dictée de français ([titresFr]) qui a au moins une ancienne étoile
-/// reçoit la médaille Bronze « déjà faite » et ses étoiles repartent à zéro.
-/// Les autres titres (anglais compris) ne sont pas touchés. Idempotente : sur
+/// Chaque dictée de [titres] qui a au moins une ancienne étoile reçoit la médaille Bronze « déjà faite » et ses étoiles repartent à zéro.
+/// Les autres titres ne sont pas touchés. Le français (2.0.40) et l'anglais
+/// (2.0.41) ont chacun leur marqueur. Idempotente : sur
 /// des étoiles déjà remises à zéro, elle ne change rien.
 ResultatConversion convertirAnciennesEtoiles({
   required Map<String, List<bool>> etoiles,
   required Map<String, MedaillesDictee> medailles,
-  required Set<String> titresFr,
+  required Set<String> titres,
 }) {
   final e = {for (final x in etoiles.entries) x.key: List<bool>.of(x.value)};
   final m = Map<String, MedaillesDictee>.of(medailles);
   var nb = 0;
-  for (final t in titresFr) {
+  for (final t in titres) {
     final v = e[t];
     if (v == null || !v.any((x) => x)) continue;
     e[t] = [false, false, false];

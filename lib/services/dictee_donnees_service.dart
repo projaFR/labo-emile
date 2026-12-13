@@ -16,6 +16,9 @@ import '../models/lesson_model.dart';
 /// Sa valeur est l'horodatage de la conversion ; il voyage dans `dictees`.
 const String kCleConversionDictees = 'dictee_conversion_v2';
 
+/// Même marqueur pour l'anglais (2.0.41).
+const String kCleConversionAnglais = 'dictee_conversion_en_v1';
+
 const String _pRouges = 'dictee_rouges_';
 const String _pReussites = 'dictee_reussites_';
 const String _pNiveau2 = 'chasse_niveau2_';
@@ -54,8 +57,10 @@ DonneesDictees lireDonneesDictees(SharedPreferences prefs) {
     }
   }
   final marqueur = prefs.getString(kCleConversionDictees);
+  final marqueurEn = prefs.getString(kCleConversionAnglais);
   return DonneesDictees(
     convertieLe: marqueur == null || marqueur.isEmpty ? null : marqueur,
+    convertieEnLe: marqueurEn == null || marqueurEn.isEmpty ? null : marqueurEn,
     medailles: medailles,
     rouges: rouges,
     reussites: reussites,
@@ -106,26 +111,33 @@ Future<void> ecrireDonneesDictees(
       }
     }
   }
-  final marqueur = d.convertieLe;
-  if (marqueur == null) {
-    if (prefs.containsKey(kCleConversionDictees)) {
-      await prefs.remove(kCleConversionDictees);
+  for (final (cle, marqueur) in [
+    (kCleConversionDictees, d.convertieLe),
+    (kCleConversionAnglais, d.convertieEnLe),
+  ]) {
+    if (marqueur == null) {
+      if (prefs.containsKey(cle)) await prefs.remove(cle);
+    } else if (prefs.getString(cle) != marqueur) {
+      await prefs.setString(cle, marqueur);
     }
-  } else if (prefs.getString(kCleConversionDictees) != marqueur) {
-    await prefs.setString(kCleConversionDictees, marqueur);
   }
 }
 
-/// Une dictée de français : celle qui a des médailles (l'anglais est à part).
+/// Une dictée de français (l'anglais a son propre marqueur de conversion).
 bool estDicteeFrancais(LessonModel l) => l.estDictee && l.dictee!.langue != 'en';
 
-/// Les titres des dictées de français connues sur cet appareil (leçons
-/// importées et leçons de base).
-Set<String> titresDicteesFrancais(SharedPreferences prefs) {
+bool _estListeAnglais(LessonModel l) => l.estDictee && l.dictee!.langue == 'en';
+
+/// Les titres des dictées voulues connues sur cet appareil (leçons importées et
+/// leçons de base).
+Set<String> _titresDictees(
+  SharedPreferences prefs,
+  bool Function(LessonModel) voulue,
+) {
   final res = <String>{
     for (final liste in InitialDatabase.data.values)
       for (final l in liste)
-        if (estDicteeFrancais(l)) l.titre,
+        if (voulue(l)) l.titre,
   };
   final raw = prefs.getString('custom_lessons');
   if (raw != null && raw.isNotEmpty) {
@@ -135,7 +147,7 @@ Set<String> titresDicteesFrancais(SharedPreferences prefs) {
         if (liste is! List) continue;
         for (final j in liste) {
           final l = LessonModel.fromJson(j as Map<String, dynamic>);
-          if (estDicteeFrancais(l)) res.add(l.titre);
+          if (voulue(l)) res.add(l.titre);
         }
       }
     } catch (_) {}
@@ -143,16 +155,21 @@ Set<String> titresDicteesFrancais(SharedPreferences prefs) {
   return res;
 }
 
-/// Convertit UNE fois les anciennes étoiles de dictée de français de cet
-/// appareil : médaille Bronze « déjà faite », étoiles 0/1/2 remises à zéro,
-/// marqueur posé. Sans effet si le marqueur est déjà là. Les étoiles de
-/// l'anglais ne sont jamais touchées. Rend vrai si quelque chose a changé.
+/// Convertit UNE fois les anciennes étoiles de dictée de cet appareil (français
+/// depuis 2.0.40, anglais depuis 2.0.41, un marqueur chacun) : médaille Bronze
+/// « déjà faite », étoiles 0/1/2 remises à zéro. Sans effet si les marqueurs
+/// sont déjà là. Rend vrai si quelque chose a changé.
 Future<bool> convertirDicteesSiBesoin(
   SharedPreferences prefs, {
   Horloge? horloge,
 }) async {
-  if ((prefs.getString(kCleConversionDictees) ?? '').isNotEmpty) return false;
-  final titres = titresDicteesFrancais(prefs);
+  final fr = (prefs.getString(kCleConversionDictees) ?? '').isEmpty;
+  final en = (prefs.getString(kCleConversionAnglais) ?? '').isEmpty;
+  if (!fr && !en) return false;
+  final titres = {
+    if (fr) ..._titresDictees(prefs, estDicteeFrancais),
+    if (en) ..._titresDictees(prefs, _estListeAnglais),
+  };
   final etoiles = <String, List<bool>>{};
   for (final t in titres) {
     etoiles[t] = [
@@ -163,7 +180,7 @@ Future<bool> convertirDicteesSiBesoin(
   final r = convertirAnciennesEtoiles(
     etoiles: etoiles,
     medailles: d.medailles,
-    titresFr: titres,
+    titres: titres,
   );
   for (final t in titres) {
     if (!etoiles[t]!.any((x) => x)) continue;
@@ -176,7 +193,11 @@ Future<bool> convertirDicteesSiBesoin(
       .toIso8601String();
   await ecrireDonneesDictees(
     prefs,
-    d.copieAvec(convertieLe: maintenant, medailles: r.medailles),
+    d.copieAvec(
+      convertieLe: fr ? maintenant : null,
+      convertieEnLe: en ? maintenant : null,
+      medailles: r.medailles,
+    ),
   );
   return true;
 }

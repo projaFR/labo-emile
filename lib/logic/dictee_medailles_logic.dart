@@ -1,4 +1,4 @@
-/// Médailles d'une dictée de français (Dart pur, sans Flutter ni stockage).
+/// Médailles d'une dictée (français et English test ; Dart pur, sans Flutter ni stockage).
 ///
 /// Même système et même affichage que les tables : Bronze, Argent, Or,
 /// Diamant (`NiveauBadge`, `MedailleTable`, `PastilleMedaille`).
@@ -223,8 +223,16 @@ Set<MedailleDictee> medaillesMeritees(SituationDictee s) {
 }
 
 /// Petit conseil pour la prochaine médaille (page de la dictée).
-String conseilMedailleDictee(MedaillesDictee m, {bool sansMotRouge = false}) {
+String conseilMedailleDictee(
+  MedaillesDictee m, {
+  bool sansMotRouge = false,
+  bool anglais = false,
+}) {
   if (!m.a(MedailleDictee.bronze)) {
+    if (anglais) {
+      return 'Écris tous les mots, corrige-toi et réussis la chasse aux '
+          'fautes pour gagner les 3 étoiles : médaille de Bronze.';
+    }
     return 'Fais la dictée en entier, corrige-la et réussis la chasse aux '
         'fautes pour gagner les 3 étoiles : médaille de Bronze.';
   }

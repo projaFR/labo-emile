@@ -117,8 +117,14 @@ class SeanceCahier {
   // Étape 5 : chasse aux fautes.
   bool chasseReussie = false;
 
-  SeanceCahier({required this.motsPieges, required this.phrases})
-    : groupes = [for (final p in phrases) groupesDeMots(p)],
+  /// Découpage d'une phrase en morceaux touchables à la correction.
+  final List<String> Function(String phrase) decouper;
+
+  SeanceCahier({
+    required this.motsPieges,
+    required this.phrases,
+    this.decouper = motsDeLaPhrase,
+  }) : groupes = [for (final p in phrases) groupesDeMots(p)],
       _marques = [for (final _ in phrases) <int>{}],
       etape = motsPieges.isNotEmpty
           ? EtapeCahier.mots
@@ -175,7 +181,7 @@ class SeanceCahier {
   /// Émile touche un mot raté (le rouge s'enlève en touchant de nouveau).
   void basculerMot(int mot) {
     if (etape != EtapeCahier.correction) return;
-    final morceaux = motsDeLaPhrase(phraseACorriger);
+    final morceaux = decouper(phraseACorriger);
     if (mot < 0 ||
         mot >= morceaux.length ||
         nettoyerMot(morceaux[mot]).isEmpty) {
@@ -191,7 +197,7 @@ class SeanceCahier {
     final vus = <String>{};
     final res = <String>[];
     for (var p = 0; p < phrases.length; p++) {
-      final morceaux = motsDeLaPhrase(phrases[p]);
+      final morceaux = decouper(phrases[p]);
       for (final i in _marques[p].toList()..sort()) {
         final m = nettoyerMot(morceaux[i]);
         if (m.isNotEmpty && vus.add(m.toLowerCase())) res.add(m);
@@ -382,11 +388,15 @@ String remplacerRougesDerniereSeance(
 
 /// Les mots rouges du texte d'après les mots choisis (en minuscules), sans
 /// doublon et dans l'ordre du texte, avec leur écriture du texte.
-List<String> rougesDuTexte(List<String> phrases, Set<String> choisis) {
+List<String> rougesDuTexte(
+  List<String> phrases,
+  Set<String> choisis, {
+  List<String> Function(String phrase) decouper = motsDeLaPhrase,
+}) {
   final vus = <String>{};
   final res = <String>[];
   for (final p in phrases) {
-    for (final morceau in motsDeLaPhrase(p)) {
+    for (final morceau in decouper(p)) {
       final m = nettoyerMot(morceau);
       final cle = m.toLowerCase();
       if (m.isNotEmpty && choisis.contains(cle) && vus.add(cle)) res.add(m);

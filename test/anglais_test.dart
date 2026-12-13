@@ -16,6 +16,7 @@ import 'package:myapp/services/questions_masquees_service.dart';
 import 'package:myapp/services/settings_service.dart';
 import 'package:myapp/services/voix_base.dart';
 import 'package:myapp/theme.dart';
+import 'package:myapp/views/dictee_cahier_screen.dart';
 import 'package:myapp/views/dictee_edition_view.dart';
 import 'package:myapp/views/dictee_seance_screen.dart';
 import 'package:myapp/views/home_screen.dart';
@@ -278,6 +279,79 @@ void main() {
       await tester.tap(find.text('Vérifier'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Bravo'), findsOneWidget);
+    });
+
+    testWidgets('English sur cahier : 2 sens, sans clavier ni voix, 3 étoiles', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({
+        'reglage_sons': false,
+        'reglage_vibrations': false,
+      });
+      await SettingsService().load();
+      tester.view.physicalSize = const Size(900, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final etoiles = <int>[];
+      var rouges = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(LaboColors.light),
+          home: DicteeCahierScreen(
+            dictee: _leconAnglais().dictee!,
+            titre: 'Les transports',
+            motsPieges: const [],
+            voix: _VoixAbsente(),
+            graine: 7,
+            onEtoile: etoiles.add,
+            onRouges: (r, _) => rouges = r,
+          ),
+        ),
+      );
+      Future<void> appui(String cle) async {
+        await tester.tap(find.byKey(Key(cle)));
+        await tester.pumpAndSettle();
+      }
+
+      await tester.pumpAndSettle();
+      await appui('cahier_commencer');
+      var versAnglais = 0;
+      for (var i = 0; i < 2; i++) {
+        expect(find.byType(TextField), findsNothing);
+        if (find.textContaining('ANGLAIS').evaluate().isNotEmpty) versAnglais++;
+        // Sans voix, le mot à traduire est toujours écrit à l'écran.
+        expect(find.byKey(const Key('cahier_mot_affiche')), findsOneWidget);
+        await appui('cahier_suivant');
+      }
+      expect(versAnglais, 1);
+      expect(etoiles, [0]);
+
+      await appui('cahier_puce_0');
+      await appui('cahier_phrase_suivante');
+      expect(rouges, hasLength(1));
+      await appui('cahier_reecrit');
+      expect(etoiles, [0, 1]);
+
+      // La chasse : un mot mal écrit parmi les deux.
+      expect(find.byKey(const Key('chasse_consigne')), findsOneWidget);
+      var trouve = false;
+      for (var p = 0; p < 2 && !trouve; p++) {
+        await appui('chasse_mot_${p}_1');
+        trouve = find.byKey(const Key('chasse_choix_titre')).evaluate().isNotEmpty;
+      }
+      expect(trouve, isTrue);
+      for (var i = 0; i < 3; i++) {
+        if (find.byKey(const Key('chasse_choix_titre')).evaluate().isEmpty) break;
+        final bouton = find.byKey(Key('chasse_choix_$i'));
+        final texte = tester
+            .widget<Text>(find.descendant(of: bouton, matching: find.byType(Text)))
+            .data;
+        if (texte == 'a bus' || texte == 'a train') await appui('chasse_choix_$i');
+      }
+      await appui('chasse_continuer');
+      expect(etoiles, [0, 1, 2]);
+      expect(find.text('Mots écrits'), findsOneWidget);
     });
 
     testWidgets('DicteeEditionView affiche traduction/emoji et enregistre sans phrases', (

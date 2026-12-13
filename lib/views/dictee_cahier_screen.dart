@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../logic/anglais_cahier_logic.dart';
+import '../logic/anglais_fautes_logic.dart';
 import '../logic/chasse_fautes_logic.dart';
 import '../logic/chasse_jeu_logic.dart';
 import '../logic/dictee_cahier_logic.dart';
@@ -20,6 +23,9 @@ import 'pin_gate.dart';
 /// Séance de dictée sur cahier : Émile écrit à la main, l'appli dicte. Aucun
 /// champ de saisie, aucun clavier, et le texte n'est jamais montré pendant la
 /// dictée. Étapes : mots difficiles, dictée, je me relis, je me corrige, chasse aux fautes.
+///
+/// English test (`langue: en`) : il écrit les mots dans les 2 sens, se corrige,
+/// puis chasse les mots anglais mal écrits.
 class DicteeCahierScreen extends StatefulWidget {
   final DicteeModel dictee;
   final String titre;
@@ -81,10 +87,28 @@ class DicteeCahierScreen extends StatefulWidget {
 }
 
 class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
-  late final SeanceCahier _s = SeanceCahier(
-    motsPieges: widget.motsPieges,
-    phrases: phrasesDeLaDictee(widget.dictee),
+  late final int _graine =
+      widget.graine ?? DateTime.now().millisecondsSinceEpoch;
+
+  bool get _anglais => widget.dictee.langue == 'en';
+
+  late final List<QuestionAnglais> _questions = composerAnglais(
+    widget.dictee,
+    Random(_graine),
   );
+
+  late final SeanceCahier _s = _anglais
+      ? SeanceAnglais(_questions)
+      : SeanceCahier(
+          motsPieges: widget.motsPieges,
+          phrases: phrasesDeLaDictee(widget.dictee),
+        );
+
+  /// Anglais : la voix française (celle de la dictée reste [_etatVoix]).
+  EtatVoix? _etatVoixFr;
+
+  /// Anglais sans traduction ni voix : le mot regardé est caché.
+  bool _motCache = false;
 
   bool _commence = false;
   EtatVoix? _etatVoix;
@@ -118,6 +142,11 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
     widget.voix.verifier(_langue).then((e) {
       if (mounted) setState(() => _etatVoix = e);
     });
+    if (_anglais) {
+      widget.voix.verifier('fr').then((e) {
+        if (mounted) setState(() => _etatVoixFr = e);
+      });
+    }
   }
 
   @override
@@ -134,6 +163,27 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
         setState(() => _etatVoix = e);
       }
     });
+  }
+
+  /// Vrai si la voix peut lire (ou n'a pas encore répondu).
+  bool _peutDire(String langue) =>
+      (langue == _langue ? _etatVoix : _etatVoixFr)?.peutLire ?? true;
+
+  /// Appelé directement depuis un appui (Safari).
+  void _direEn(String texte, String langue) {
+    if (texte.isEmpty || !_peutDire(langue)) return;
+    unawaited(widget.voix.dire(texte, langue));
+  }
+
+  /// Anglais : dit le mot de la question courante. Un mot sans traduction est
+  /// dicté en anglais.
+  void _direQuestion() {
+    final q = _questions[_s.phrase];
+    if (!q.versAnglais || q.mot.traduction.isEmpty) {
+      _direEn(q.mot.mot, 'en');
+    } else {
+      _direEn(q.mot.traduction, 'fr');
+    }
   }
 
   String get _texteEntier => _s.phrases.join(' ');
@@ -166,14 +216,20 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
   /// SA dictée, en priorité sur ses mots rouges et ses mots difficiles ratés.
   void _versLaChasse() {
     if (_chasse != null) return;
-    final t = fabriquerFautes(
-      _s.phrases,
-      seed: widget.graine ?? DateTime.now().millisecondsSinceEpoch,
-      rouges: _s.rouges,
-      difficiles: _s.motsRates,
-      motsRegle: motsDeLaRegle(widget.dictee),
-      regle: widget.dictee.regle,
-    );
+    final t = _anglais
+        ? fabriquerFautesAnglais(
+            widget.dictee.mots,
+            rouges: _s.rouges,
+            seed: _graine,
+          )
+        : fabriquerFautes(
+            _s.phrases,
+            seed: _graine,
+            rouges: _s.rouges,
+            difficiles: _s.motsRates,
+            motsRegle: motsDeLaRegle(widget.dictee),
+            regle: widget.dictee.regle,
+          );
     if (t.fautes.isEmpty) return; // pas de faute sûre : la séance finit là
     _chasse = ChasseFautes(t);
     _s.passerALaChasse();
@@ -238,7 +294,17 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
   }
 
   String _titreEtape() {
-    if (!_commence) return 'Dictée sur cahier';
+    if (!_commence) {
+      return _anglais ? 'English sur cahier' : 'Dictée sur cahier';
+    }
+    if (_anglais) {
+      return switch (_s.etape) {
+        EtapeCahier.correction || EtapeCahier.aReecrire => '2. Je me corrige',
+        EtapeCahier.chasse => '3. Chasse aux fautes',
+        EtapeCahier.fin => 'Bravo !',
+        _ => '1. J\'écris les mots',
+      };
+    }
     return switch (_s.etape) {
       EtapeCahier.mots => '1. Mots difficiles',
       EtapeCahier.dictee => '2. La dictée',
@@ -253,10 +319,12 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
     if (!_commence) return _accueil();
     return switch (_s.etape) {
       EtapeCahier.mots => _etapeMots(),
-      EtapeCahier.dictee => _etapeDictee(),
+      EtapeCahier.dictee => _anglais ? _etapeEcrire() : _etapeDictee(),
       EtapeCahier.relecture => _etapeRelecture(),
-      EtapeCahier.correction => _etapeCorrection(),
-      EtapeCahier.aReecrire => _etapeReecrire(),
+      EtapeCahier.correction =>
+        _anglais ? _etapeCorrectionAnglais() : _etapeCorrection(),
+      EtapeCahier.aReecrire =>
+        _anglais ? _etapeReecrireAnglais() : _etapeReecrire(),
       EtapeCahier.chasse => _etapeChasse(),
       EtapeCahier.fin => _fin(),
     };
@@ -357,9 +425,15 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
     ),
     _consigne(widget.titre, taille: 22),
     _consigne('Prends ton cahier et ton crayon.'),
-    _consigne('Je dicte, tu écris à la main, puis tu te corriges.', taille: 17),
+    _consigne(
+      _anglais
+          ? 'Écris les mots en anglais ou en français, puis corrige-toi.'
+          : 'Je dicte, tu écris à la main, puis tu te corriges.',
+      taille: 17,
+    ),
     _gros('cahier_commencer', 'C\'est parti', () {
       _maj(() => _commence = true);
+      if (_anglais && _s.etape == EtapeCahier.dictee) _direQuestion();
     }),
   ];
 
@@ -471,6 +545,179 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
       _gros('cahier_suivant', '➡️ Suivant', _suivantDictee),
       const SizedBox(height: 14),
       _consigne('Majuscule ? Point ?', taille: 15),
+    ];
+  }
+
+  // ── English test ─────────────────────────────────────────────────────────
+  Widget _emoji(String e) => Text(
+    e,
+    textAlign: TextAlign.center,
+    style: const TextStyle(fontSize: 72),
+  );
+
+  Widget _voixAnglaiseAbsente() => _etatVoix != null && !_voixUtilisable
+      ? const Text(
+          'Pas de voix anglaise sur cet appareil.',
+          key: Key('cahier_message_voix'),
+          textAlign: TextAlign.center,
+          style: TextStyle(color: LaboPalette.muted, fontSize: 14),
+        )
+      : const SizedBox.shrink();
+
+  void _motSuivant() {
+    final s = _s as SeanceAnglais;
+    s.motEcrit();
+    _motCache = false;
+    if (s.etape == EtapeCahier.dictee) {
+      _direQuestion();
+    } else {
+      unawaited(widget.voix.arreter());
+      SoundService().playSuccess();
+      widget.onEtoile(0);
+    }
+    _maj(() {});
+  }
+
+  List<Widget> _etapeEcrire() {
+    final q = _questions[_s.phrase];
+    final m = q.mot;
+    final dicte = q.versAnglais && m.traduction.isEmpty;
+    // Ni traduction ni voix anglaise : je regarde, je cache, j'écris.
+    final regarder = dicte && !_peutDire('en');
+    final langueDite = !q.versAnglais || dicte ? 'en' : 'fr';
+    return [
+      _progression('Mot ${_s.phrase + 1} sur ${_s.phrases.length}'),
+      _consigne(
+        regarder && !_motCache
+            ? 'Regarde bien ce mot anglais, puis cache-le.'
+            : 'Écris ce mot en ${q.versAnglais ? 'ANGLAIS' : 'FRANÇAIS'} '
+                  'sur ton cahier.',
+      ),
+      if (q.versAnglais && m.emoji.isNotEmpty) _emoji(m.emoji),
+      if (!q.versAnglais)
+        _grosMot(m.mot)
+      else if (!dicte)
+        _grosMot(m.traduction)
+      else if (regarder && !_motCache)
+        _grosMot(m.mot)
+      else
+        _emoji(regarder ? '🙈' : '👂'),
+      if (_peutDire(langueDite))
+        _gros('cahier_repeter', '🔊 Écouter', _direQuestion, clair: true),
+      _voixAnglaiseAbsente(),
+      if (regarder && !_motCache)
+        _gros('cahier_vu', 'Je l\'ai bien regardé', () {
+          _maj(() => _motCache = true);
+        })
+      else
+        _gros('cahier_suivant', 'J\'ai écrit ➡️', _motSuivant),
+    ];
+  }
+
+  List<Widget> _etapeCorrectionAnglais() {
+    final s = _s as SeanceAnglais;
+    return [
+      _consigne(
+        'Compare avec ton cahier. Touche les mots que tu as ratés.',
+        taille: 18,
+      ),
+      for (final (i, q) in _questions.indexed) _carteCorrection(s, i, q),
+      _gros('cahier_phrase_suivante', 'J\'ai fini ✓', () {
+        s.correctionTerminee();
+        _envoyerRouges();
+        if (s.correctionFaite) _etoileCorrection();
+        _maj(() {});
+      }),
+    ];
+  }
+
+  Widget _carteCorrection(SeanceAnglais s, int i, QuestionAnglais q) {
+    final rouge = s.entreeRouge(i);
+    final autre = q.versAnglais ? q.mot.traduction : q.mot.mot;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: InkWell(
+        key: Key('cahier_puce_$i'),
+        borderRadius: BorderRadius.circular(18),
+        onTap: () {
+          s.basculerEntree(i);
+          _maj(() {});
+        },
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: rouge ? const Color(0xFFFFCDD2) : Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: rouge ? Colors.red.shade700 : Colors.grey.shade300,
+              width: 2,
+            ),
+          ),
+          child: Row(
+            children: [
+              if (q.mot.emoji.isNotEmpty)
+                Text(q.mot.emoji, style: const TextStyle(fontSize: 32)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      q.attendu,
+                      style: TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w800,
+                        color: rouge ? Colors.red.shade800 : LaboPalette.ink,
+                      ),
+                    ),
+                    if (autre.isNotEmpty)
+                      Text(
+                        autre,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          color: LaboPalette.muted,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (_voixUtilisable)
+                IconButton(
+                  key: Key('cahier_ecouter_$i'),
+                  icon: const Icon(Icons.volume_up),
+                  onPressed: () => _direEn(q.mot.mot, 'en'),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _etapeReecrireAnglais() {
+    final entree = _s.motAReecrire.toLowerCase();
+    final q = _questions.firstWhere((x) => x.entree.toLowerCase() == entree);
+    final langue = q.versAnglais ? 'en' : 'fr';
+    return [
+      _progression('Mot ${_s.indexReecrire + 1} sur ${_s.aReecrire.length}'),
+      _consigne(
+        'Réécris ce mot ${q.versAnglais ? 'anglais' : 'français'} une fois '
+        'sur ton cahier, sans faute.',
+      ),
+      if (q.mot.emoji.isNotEmpty) _emoji(q.mot.emoji),
+      _grosMot(q.attendu, couleur: Colors.red.shade800),
+      if (_peutDire(langue))
+        _gros(
+          'cahier_ecouter_mot',
+          '🔊 Écouter',
+          () => _direEn(q.attendu, langue),
+          clair: true,
+        ),
+      _gros('cahier_reecrit', 'C\'est écrit ✓', () {
+        _s.motReecrit();
+        if (_s.correctionFaite) _etoileCorrection();
+        _maj(() {});
+      }),
     ];
   }
 
@@ -619,6 +866,7 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
         builder: (_) => PapaVerifieScreen(
           phrases: _s.phrases,
           rouges: _rougesPapa ?? _s.rouges,
+          decouper: _s.decouper,
         ),
       ),
     );
@@ -673,7 +921,11 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
       Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
-          etoile('cahier_etoile_1', e1, 'Dictée écrite'),
+          etoile(
+            'cahier_etoile_1',
+            e1,
+            _anglais ? 'Mots écrits' : 'Dictée écrite',
+          ),
           etoile('cahier_etoile_2', e2, 'Correction faite'),
           etoile('cahier_etoile_3', e3, 'Chasse aux fautes'),
         ],

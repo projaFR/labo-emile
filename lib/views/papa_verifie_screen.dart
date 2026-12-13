@@ -12,10 +12,14 @@ class PapaVerifieScreen extends StatefulWidget {
   /// Les mots rouges actuels de la séance.
   final List<String> rouges;
 
+  /// Découpage d'une phrase en morceaux touchables (anglais : l'entrée entière).
+  final List<String> Function(String phrase) decouper;
+
   const PapaVerifieScreen({
     super.key,
     required this.phrases,
     required this.rouges,
+    this.decouper = motsDeLaPhrase,
   });
 
   @override
@@ -82,7 +86,7 @@ class _PapaVerifieScreenState extends State<PapaVerifieScreen> {
                         spacing: 6,
                         runSpacing: 8,
                         children: [
-                          for (final (i, morceau) in motsDeLaPhrase(phrase).indexed)
+                          for (final (i, morceau) in widget.decouper(phrase).indexed)
                             _puce(p, i, morceau),
                         ],
                       ),
@@ -91,9 +95,13 @@ class _PapaVerifieScreenState extends State<PapaVerifieScreen> {
                 const SizedBox(height: 8),
                 ElevatedButton(
                   key: const Key('papa_valider'),
-                  onPressed: () => Navigator.of(
-                    context,
-                  ).pop(rougesDuTexte(widget.phrases, _choisis)),
+                  onPressed: () => Navigator.of(context).pop(
+                    rougesDuTexte(
+                      widget.phrases,
+                      _choisis,
+                      decouper: widget.decouper,
+                    ),
+                  ),
                   child: const Text('Valider'),
                 ),
                 TextButton(

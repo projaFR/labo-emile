@@ -54,8 +54,7 @@ class AujourdhuiView extends StatelessWidget {
 
   /// English test de la semaine (séparé de la dictée en français).
   final LeconRef? anglais;
-  final ActiviteDictee? activiteAnglais;
-  final int nbMotsAnglaisARevoir;
+  final NiveauBadge niveauAnglais;
   final VoidCallback? onAnglais;
   final VoidCallback? onToutesAnglais;
 
@@ -87,8 +86,7 @@ class AujourdhuiView extends StatelessWidget {
     this.onLancerTables,
     this.onOuvrirTables,
     this.anglais,
-    this.activiteAnglais,
-    this.nbMotsAnglaisARevoir = 0,
+    this.niveauAnglais = NiveauBadge.verrouille,
     this.onAnglais,
     this.onToutesAnglais,
   });
@@ -96,7 +94,7 @@ class AujourdhuiView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final aTables = configTables != null && configTables!.tableDuMoment > 0;
-    final aAnglais = anglais != null && activiteAnglais != null;
+    final aAnglais = anglais != null;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -131,8 +129,7 @@ class AujourdhuiView extends StatelessWidget {
         if (aAnglais) ...[
           CarteAnglais(
             titre: anglais!.lecon.titre,
-            activite: activiteAnglais!,
-            nbARevoir: nbMotsAnglaisARevoir,
+            niveau: niveauAnglais,
             onCommencer: onAnglais,
             onToutes: onToutesAnglais,
           ),
@@ -778,16 +775,15 @@ class CarteTables extends StatelessWidget {
 /// Carte « English test » de la semaine (séparée de la dictée en français).
 class CarteAnglais extends StatelessWidget {
   final String titre;
-  final ActiviteDictee activite;
-  final int nbARevoir;
+  /// La plus haute médaille de la liste.
+  final NiveauBadge niveau;
   final VoidCallback? onCommencer;
   final VoidCallback? onToutes;
 
   const CarteAnglais({
     super.key,
     required this.titre,
-    required this.activite,
-    required this.nbARevoir,
+    this.niveau = NiveauBadge.verrouille,
     required this.onCommencer,
     required this.onToutes,
   });
@@ -823,11 +819,15 @@ class CarteAnglais extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          Text(
-            'Aujourd\'hui : ${activite.icone} ${activite.nom}'
-            '${nbARevoir > 0 ? '  ·  $nbARevoir à revoir' : ''}',
-            style: const TextStyle(fontSize: 15, color: LaboPalette.ink),
+          const Text(
+            '📓 Sur ton cahier : écris les mots, corrige-toi, puis chasse les '
+            'fautes.',
+            style: TextStyle(fontSize: 15, color: LaboPalette.ink),
           ),
+          if (niveau != NiveauBadge.verrouille) ...[
+            const SizedBox(height: 8),
+            Center(child: PastilleMedaille(niveau: niveau)),
+          ],
           const SizedBox(height: 10),
           ElevatedButton(
             key: const Key('commencer_anglais'),

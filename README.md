@@ -1,10 +1,15 @@
-# 🔬 Labo d'Émile — version 2.0.40
+# 🔬 Labo d'Émile — version 2.0.41
 
 Application éducative Flutter (vraie appli Android `fr.thibaut.laboemile`, et PWA web) pour enfants, conçue pour apprendre en s'amusant grâce à un système de leçons injectées par l'IA.
 
 ---
 
 ## 📱 Fonctionnalités
+
+### English test sur cahier (2.0.41)
+- Plus de clavier en anglais : Émile écrit les mots sur son cahier, **dans les 2 sens** (moitié vers l'anglais, moitié vers le français, au hasard), se corrige (mots ratés en rouge, puis réécrits), puis chasse les mots anglais mal écrits (fautes fabriquées sans IA : `lib/logic/anglais_fautes_logic.dart`).
+- Mêmes 3 étoiles, médailles, mots rouges en Révision du jour et « Papa vérifie » que la dictée. Sans voix anglaise, les mots sont écrits à l'écran.
+- Les anciennes étoiles d'anglais deviennent une médaille Bronze « déjà faite » (une seule fois, marqueur à part).
 
 ### Médailles des dictées, « Papa vérifie » et synchro (2.0.40)
 - **Médailles par dictée** (même système et même affichage que les tables) : 🥉 Bronze = les 3 étoiles ; 🥈 Argent = mots rouges retrouvés sur 2 jours différents ; 🥇 Or = dictée refaite avant l'évaluation avec moins de mots rouges (déclaratif) ; 💎 Diamant = chaque mot rouge réussi 3 fois. Une médaille n'est jamais perdue. Dictée sans mot rouge : Argent = chasse de niveau 2 réussie sur 2 jours, Diamant = sur 3 jours, Or = refaite avant l'évaluation, toujours sans mot rouge.

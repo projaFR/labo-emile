@@ -135,18 +135,19 @@ Widget _appli(Widget w) =>
 
 void main() {
   group('conversion des anciennes étoiles (stockage local)', () {
-    test('une seule fois : Bronze déjà faite, étoiles à zéro, anglais intact', () async {
+    test('une seule fois : Bronze déjà faite, étoiles à zéro, anglais compris', () async {
       SharedPreferences.setMockInitialValues(_ancien());
       final prefs = await SharedPreferences.getInstance();
       expect(await convertirDicteesSiBesoin(prefs), isTrue);
       for (final s in ['astuces', 'train', 'quiz']) {
         expect(prefs.getBool('${kTitreSintra}_star_$s') ?? false, isFalse);
       }
-      expect(prefs.getBool('${_titreEn}_star_astuces'), isTrue);
+      expect(prefs.getBool('${_titreEn}_star_astuces') ?? false, isFalse);
+      expect(medaillesStockees(prefs, _titreEn).bronzeDejaFaite, isTrue);
+      expect(prefs.getString(kCleConversionAnglais), isNotEmpty);
       final m = medaillesStockees(prefs, kTitreSintra);
       expect(m.a(MedailleDictee.bronze), isTrue);
       expect(m.bronzeDejaFaite, isTrue);
-      expect(medaillesStockees(prefs, _titreEn).estVide, isTrue);
       expect(prefs.getString(kCleConversionDictees), isNotEmpty);
 
       // Une étoile du nouveau système gagnée ensuite n'est plus jamais touchée.
@@ -298,8 +299,9 @@ void main() {
       expect(enLigne.dictees.convertieLe, isNotNull);
       expect(enLigne.etoiles[kTitreSintra]!.every((e) => !e), isTrue);
       expect(enLigne.dictees.medailles[kTitreSintra]!.bronzeDejaFaite, isTrue);
-      // L'anglais a gardé les étoiles des deux côtés.
-      expect(enLigne.etoiles[_titreEn], [true, true, false]);
+      // L'anglais est converti aussi (2.0.41), des deux côtés.
+      expect(enLigne.etoiles[_titreEn]!.every((e) => !e), isTrue);
+      expect(enLigne.dictees.medailles[_titreEn]!.bronzeDejaFaite, isTrue);
 
       // Étoile du nouveau système gagnée sur l'appareil 1.
       await prefs.setBool('${kTitreSintra}_star_astuces', true);

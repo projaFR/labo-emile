@@ -20,7 +20,7 @@ class DicteeHubScreen extends StatefulWidget {
   final Set<String> Function() vus;
   final Future<void> Function(ActiviteDictee activite) lancer;
 
-  /// Dictée de français : la séance sur cahier (sans clavier).
+  /// La séance sur cahier, sans clavier (dictée et English test).
   final Future<void> Function()? lancerCahier;
 
   /// Chasse aux fautes seule (niveau 1 ou 2) sur le texte de la dictée.
@@ -29,7 +29,7 @@ class DicteeHubScreen extends StatefulWidget {
   /// Le niveau 2 de la chasse est débloqué (une réussite au niveau 1).
   final bool Function()? niveau2Debloque;
 
-  /// Les médailles de la dictée (français) : Bronze, Argent, Or, Diamant.
+  /// Les médailles de la dictée : Bronze, Argent, Or, Diamant.
   final MedaillesDictee Function()? medailles;
 
   /// Vrai si la dictée n'a jamais eu de mot rouge (autre règle d'Argent et de
@@ -91,7 +91,8 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
     final memoire = widget.memoire();
     final vus = widget.vus();
     final etoiles = widget.etoiles();
-    final surCahier = d.langue != 'en' && widget.lancerCahier != null;
+    final anglais = d.langue == 'en';
+    final surCahier = widget.lancerCahier != null;
     final niveau2 = widget.niveau2Debloque?.call() ?? false;
     final duJour = proposerActivite(widget.horloge(), d, vus);
     final bilan = dateDuBilan(d);
@@ -140,7 +141,8 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                 const SizedBox(height: 8),
                 Text(
                   surCahier
-                      ? '${etoiles[0] ? '⭐' : '☆'} dictée écrite   '
+                      ? '${etoiles[0] ? '⭐' : '☆'} '
+                            '${anglais ? 'mots écrits' : 'dictée écrite'}   '
                             '${etoiles[1] ? '⭐' : '☆'} correction faite   '
                             '${etoiles[2] ? '⭐' : '☆'} chasse aux fautes'
                       : '⭐ ${nombreEtapesFaites(etoiles)}/3   🧠 $pct % bien '
@@ -162,6 +164,7 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                             conseilMedailleDictee(
                               widget.medailles!(),
                               sansMotRouge: widget.sansMotRouge?.call() ?? false,
+                              anglais: anglais,
                             ),
                             key: const Key('conseil_medaille'),
                             textAlign: TextAlign.center,
@@ -206,12 +209,14 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                       key: const Key('activite_cahier'),
                       minVerticalPadding: 14,
                       leading: const Text('📓', style: TextStyle(fontSize: 28)),
-                      title: const Text(
-                        'Dictée sur cahier',
-                        style: TextStyle(fontWeight: FontWeight.bold),
+                      title: Text(
+                        anglais ? 'English sur cahier' : 'Dictée sur cahier',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
-                      subtitle: const Text(
-                        'Mots difficiles, dictée, je me relis, je me corrige, chasse aux fautes',
+                      subtitle: Text(
+                        anglais
+                            ? 'J\'écris les mots, je me corrige, chasse aux fautes'
+                            : 'Mots difficiles, dictée, je me relis, je me corrige, chasse aux fautes',
                       ),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () async {
@@ -225,14 +230,19 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                     key: const Key('carte_chasse'),
                     child: Column(
                       children: [
-                        const ListTile(
-                          leading: Text('🔍', style: TextStyle(fontSize: 28)),
-                          title: Text(
+                        ListTile(
+                          leading: const Text(
+                            '🔍',
+                            style: TextStyle(fontSize: 28),
+                          ),
+                          title: const Text(
                             'Chasse aux fautes',
                             style: TextStyle(fontWeight: FontWeight.bold),
                           ),
                           subtitle: Text(
-                            'Trouve les fautes cachées dans le texte',
+                            anglais
+                                ? 'Trouve les mots anglais mal écrits'
+                                : 'Trouve les fautes cachées dans le texte',
                           ),
                         ),
                         ListTile(
