@@ -1,10 +1,14 @@
-# 🔬 Labo d'Émile — version 2.0.35
+# 🔬 Labo d'Émile — version 2.0.38
 
 Application éducative Flutter (vraie appli Android `fr.thibaut.laboemile`, et PWA web) pour enfants, conçue pour apprendre en s'amusant grâce à un système de leçons injectées par l'IA.
 
 ---
 
 ## 📱 Fonctionnalités
+
+### Dictée sur cahier (2.0.38)
+- Plus de clavier dans la dictée de français : l'appli dicte, Émile écrit à la main sur son cahier. Étapes : mots difficiles (je regarde, je cache, j'écris, je vérifie), dictée par groupes de mots (texte jamais affiché ; Répéter, Plus lentement, Suivant), je me relis (3 questions), je me corrige (mots ratés en rouge, puis réécriture sur le cahier).
+- Étoiles : dictée écrite jusqu'au bout, correction faite (aucune ne dépend du nombre de mots rouges) ; la 3e (chasse aux fautes) viendra ensuite. Les mots rouges sont gardés sur l'appareil (`dictee_rouges_<titre>`). L'English test garde pour l'instant sa séance au clavier.
 
 ### Écran « Ce soir », Tables et English test (2.0.33 – 2.0.35)
 - **Ce soir & évaluations (2.0.33)** : bandeau « Ce soir » avec durée estimée, programmation rapide d'évaluations (codes `G3-G5`, `Num4`… et date) dans l'Espace Parent, carte d'alerte à J-3..J-0 et priorité automatique dans la Révision du jour.
@@ -219,14 +223,16 @@ Prérequis : Visual Studio 2022 avec la charge « Développement Desktop en C++ 
 ```bash
 flutter build windows --release
 ```
-- Résultat : `build\windowsdunner\Release\labo_emile.exe` (fenêtre « Labo d'Émile », 520 × 900 au départ, redimensionnable ; le contenu reste centré à 720 px max).
+- Résultat : `build\windowsd
+unner\Release\labo_emile.exe` (fenêtre « Labo d'Émile », 520 × 900 au départ, redimensionnable ; le contenu reste centré à 720 px max).
 - Lancer : double-clic sur `Labo_PC.bat` (à la racine) ou sur `labo_emile.exe`.
 - Raccourci (à faire toi-même) : clic droit sur `Labo_PC.bat` ou `labo_emile.exe` > « Afficher plus d'options » > « Créer un raccourci », puis glisser le raccourci sur le Bureau. Pour l'épingler à la barre des tâches, utiliser le raccourci de `labo_emile.exe`.
 - Données : `%APPDATA%r.thibaut\Labo d'Emile\shared_preferences.json` (créé à la première sauvegarde de progression). Supprimer ce fichier remet le Labo à zéro.
 - Transférer la progression du téléphone au PC : sur le téléphone, Espace Parent > « Copier la sauvegarde », envoyer le texte au PC (message à soi-même, par exemple) ; sur le PC, Espace Parent > « Restaurer une sauvegarde », coller, confirmer. Dans l'autre sens, c'est pareil.
 
 **Aucune DLL de plugin (Smart App Control).** Smart App Control bloque les DLL de plugins Flutter. Le dossier `Release` ne contient donc que `labo_emile.exe`, `flutter_windows.dll` et `data\`. La technique :
-- `windows\CMakeLists.txt` n'inclut plus `flutter/generated_plugins.cmake` (que `flutter pub get` régénère avec audioplayers et url_launcher) et `windowsunner\CMakeLists.txt` ne compile plus `generated_plugin_registrant.cc` ; `flutter_window.cpp` n'appelle plus `RegisterPlugins`. Ces trois fichiers ne sont jamais réécrits par Flutter, donc `pub get` et `build` ne défont rien.
+- `windows\CMakeLists.txt` n'inclut plus `flutter/generated_plugins.cmake` (que `flutter pub get` régénère avec audioplayers et url_launcher) et `windows
+unner\CMakeLists.txt` ne compile plus `generated_plugin_registrant.cc` ; `flutter_window.cpp` n'appelle plus `RegisterPlugins`. Ces trois fichiers ne sont jamais réécrits par Flutter, donc `pub get` et `build` ne défont rien.
 - Son : sous Windows, `lib/services/lecteur_son_io.dart` joue le WAV en mémoire avec `PlaySound` (`winmm.dll`, via `dart:ffi` et le paquet `ffi`, Dart pur). Android et web gardent `audioplayers`.
 - Liens (« Créer avec Claude ») : `lib/services/ouvrir_lien_io.dart` utilise `cmd /c start`. Android et web gardent `url_launcher`.
 - `shared_preferences` et `confetti` sont du Dart pur.

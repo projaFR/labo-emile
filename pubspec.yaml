@@ -1,7 +1,7 @@
 name: myapp
 description: "A new Flutter project."
 publish_to: 'none'
-version: 2.0.37+43
+version: 2.0.38+44
 
 environment:
   sdk: ^3.9.0

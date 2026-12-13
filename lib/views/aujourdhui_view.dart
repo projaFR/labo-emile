@@ -98,8 +98,8 @@ class AujourdhuiView extends StatelessWidget {
         for (final evalUrgente in evaluationsUrgentes) ...[
           CarteEvaluation(
             imminente: evalUrgente,
-            onReviser: evalUrgente.lecons.isNotEmpty &&
-                    onReviserEvaluation != null
+            onReviser:
+                evalUrgente.lecons.isNotEmpty && onReviserEvaluation != null
                 ? () => onReviserEvaluation!(evalUrgente)
                 : null,
             onOuvrirLecon: onOuvrirLeconEvaluation,
@@ -137,10 +137,7 @@ class AujourdhuiView extends StatelessWidget {
           const SizedBox(height: 16),
         ],
         if (leconDuSoir == null)
-          dictee == null &&
-                  !aAnglais &&
-                  evaluationsUrgentes.isEmpty &&
-                  !aTables
+          dictee == null && !aAnglais && evaluationsUrgentes.isEmpty && !aTables
               ? const _CarteVide()
               : const SizedBox.shrink()
         else
@@ -494,7 +491,7 @@ class CarteDictee extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'Aujourd\'hui : ${activite.icone} ${activite.nom}'
+            'Aujourd\'hui : 📓 Dictée sur cahier'
             '${nbARevoir > 0 ? '  ·  $nbARevoir à revoir' : ''}',
             style: const TextStyle(fontSize: 15, color: LaboPalette.ink),
           ),

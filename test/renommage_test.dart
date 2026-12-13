@@ -77,10 +77,7 @@ ProgressionSync _prog({
   renommages: renommages,
 );
 
-Future<void> _preparer(
-  WidgetTester tester,
-  Map<String, Object> valeurs,
-) async {
+Future<void> _preparer(WidgetTester tester, Map<String, Object> valeurs) async {
   SharedPreferences.setMockInitialValues({
     'parent_pin': '1234',
     'reglage_sons': false,
@@ -125,46 +122,47 @@ Future<void> _fermer(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('renommer une leçon de base : rien ne revient, rien n\'est perdu', (
-    tester,
-  ) async {
-    const nouveau = 'O4 - Les pluriels';
-    await _preparer(tester, {
-      '${kBase}_star_astuces': true,
-      'seance_vus_$kBase': ['0'],
-      'memoire_v1': _memoire({_cle(kBase, 'Hibou'): 4}),
-      'questions_masquees_v1': [_cle(kBase, 'Hibou')],
-    });
-    await _lancer(tester);
-    final parent = await _espaceParent(tester);
-    parent.onModifyLesson!(kBase);
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('titre_lecon')), nouveau);
-    await tester.tap(find.byKey(const Key('enregistrer_lecon')));
-    await tester.pumpAndSettle();
-    await _fermer(tester);
+  testWidgets(
+    'renommer une leçon de base : rien ne revient, rien n\'est perdu',
+    (tester) async {
+      const nouveau = 'O4 - Les pluriels';
+      await _preparer(tester, {
+        '${kBase}_star_astuces': true,
+        'seance_vus_$kBase': ['0'],
+        'memoire_v1': _memoire({_cle(kBase, 'Hibou'): 4}),
+        'questions_masquees_v1': [_cle(kBase, 'Hibou')],
+      });
+      await _lancer(tester);
+      final parent = await _espaceParent(tester);
+      parent.onModifyLesson!(kBase);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('titre_lecon')), nouveau);
+      await tester.tap(find.byKey(const Key('enregistrer_lecon')));
+      await tester.pumpAndSettle();
+      await _fermer(tester);
 
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getStringList('deleted_initial_lessons'), [kBase]);
-    expect(prefs.getBool('${nouveau}_star_astuces'), isTrue);
-    expect(prefs.getBool('${kBase}_star_astuces'), isNull);
-    expect(prefs.getStringList('seance_vus_$nouveau'), ['0']);
-    final memoire = Memoire.lire(prefs.getString('memoire_v1')).memoire;
-    expect(memoire.etat(_cle(nouveau, 'Hibou'))!.boite, 4);
-    expect(memoire.etat(_cle(kBase, 'Hibou')), isNull);
-    expect(prefs.getStringList('questions_masquees_v1'), [
-      _cle(nouveau, 'Hibou'),
-    ]);
-    final r = lireRenommages(prefs.getString(kCleRenommages));
-    expect(r[kBase]!.vers, nouveau);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList('deleted_initial_lessons'), [kBase]);
+      expect(prefs.getBool('${nouveau}_star_astuces'), isTrue);
+      expect(prefs.getBool('${kBase}_star_astuces'), isNull);
+      expect(prefs.getStringList('seance_vus_$nouveau'), ['0']);
+      final memoire = Memoire.lire(prefs.getString('memoire_v1')).memoire;
+      expect(memoire.etat(_cle(nouveau, 'Hibou'))!.boite, 4);
+      expect(memoire.etat(_cle(kBase, 'Hibou')), isNull);
+      expect(prefs.getStringList('questions_masquees_v1'), [
+        _cle(nouveau, 'Hibou'),
+      ]);
+      final r = lireRenommages(prefs.getString(kCleRenommages));
+      expect(r[kBase]!.vers, nouveau);
 
-    await _lancer(tester);
-    await tester.tap(find.text('Leçons'));
-    await tester.pumpAndSettle();
-    expect(find.text(nouveau), findsOneWidget);
-    expect(find.text(kBase), findsNothing);
-    await _fermer(tester);
-  });
+      await _lancer(tester);
+      await tester.tap(find.text('Leçons'));
+      await tester.pumpAndSettle();
+      expect(find.text(nouveau), findsOneWidget);
+      expect(find.text(kBase), findsNothing);
+      await _fermer(tester);
+    },
+  );
 
   testWidgets('remplacer une leçon de base : le contenu reste au relancement', (
     tester,
@@ -214,24 +212,12 @@ void main() {
     await tester.tap(find.text('Aujourd\'hui'));
     await tester.pumpAndSettle();
 
+    // La dictée (maintenant sur cahier) s'ouvre sans rien perdre.
     await tester.tap(find.byKey(const Key('commencer_dictee')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Commencer'));
-    await tester.pumpAndSettle();
-    // Ordre au hasard : on lit le mot proposé.
-    final propose = d.mots
-        .map((m) => m.mot)
-        .firstWhere((m) => find.text(m).evaluate().isNotEmpty);
-    await tester.tap(find.text('Je le cache et j\'écris'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('saisie_dictee')), propose);
-    await tester.tap(find.text('Vérifier'));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('cahier_commencer')), findsOneWidget);
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getStringList('seance_vus_$kTitreSintra')!.toSet(), {
-      dejaVu,
-      cleMot('fr', propose),
-    });
+    expect(prefs.getStringList('seance_vus_$kTitreSintra')!.toSet(), {dejaVu});
     expect(prefs.getBool('${kTitreSintra}_star_astuces'), isTrue);
     await _fermer(tester);
   });
@@ -358,21 +344,13 @@ void main() {
     }
 
     test('l\'ancien titre sur Firestore ne revient pas', () {
-      final res = fusionnerProgression(
-        migree,
-        ancienne,
-        titresLecons: {'B'},
-      );
+      final res = fusionnerProgression(migree, ancienne, titresLecons: {'B'});
       verifier(res.fusionnee);
       expect(res.doitEnvoyer, isTrue);
     });
 
     test('un appareil en retard rejoint le nouveau titre', () {
-      final res = fusionnerProgression(
-        ancienne,
-        migree,
-        titresLecons: {'B'},
-      );
+      final res = fusionnerProgression(ancienne, migree, titresLecons: {'B'});
       verifier(res.fusionnee);
       expect(res.modifieLocalement, isTrue);
       // Aller-retour JSON : les renommages sont conservés et la fusion stable.
@@ -401,11 +379,7 @@ void main() {
         titresLecons: {'A', 'B'},
       );
       expect(res.fusionnee.etoiles['A'], [true, true, false]);
-      final base = fusionnerProgression(
-        ancienne,
-        migree,
-        titresBase: {'A'},
-      );
+      final base = fusionnerProgression(ancienne, migree, titresBase: {'A'});
       expect(base.fusionnee.etoiles.containsKey('A'), isTrue);
     });
 

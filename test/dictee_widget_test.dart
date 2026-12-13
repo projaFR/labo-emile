@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:myapp/logic/dictee_cahier_logic.dart';
 import 'package:myapp/logic/dictee_logic.dart';
 import 'package:myapp/logic/lecon_json_logic.dart';
 import 'package:myapp/services/memoire_service.dart';
@@ -65,9 +66,8 @@ Widget _appli(Widget w) =>
     MaterialApp(theme: buildTheme(LaboColors.light), home: w);
 
 void main() {
-  testWidgets('découvrir : regarder, cacher, écrire, faute, recopie', (
-    tester,
-  ) async {
+  testWidgets('dictée sur cahier : sans clavier, texte caché, 2 étoiles, '
+      'mots rouges gardés', (tester) async {
     await _preparer(tester);
     final voix = FausseVoix();
     await tester.pumpWidget(
@@ -75,58 +75,102 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.textContaining('La dictée de la semaine'), findsOneWidget);
-    expect(find.textContaining('Découvrir les mots'), findsOneWidget);
-    expect(find.textContaining('Leçon du soir'), findsOneWidget);
+    expect(find.textContaining('Dictée sur cahier'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('commencer_dictee')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Au pluriel'), findsOneWidget);
-    await tester.tap(find.text('Commencer'));
+    await tester.tap(find.byKey(const Key('cahier_commencer')));
     await tester.pumpAndSettle();
-    // Ordre au hasard : on lit le mot proposé.
-    String motAffiche() => dicteeSintra().mots
-        .map((m) => m.mot)
-        .firstWhere((m) => find.text(m).evaluate().isNotEmpty);
-    final premier = motAffiche();
-    expect(voix.lus.single, contains(premier));
 
-    await tester.tap(find.text('Je le cache et j\'écris'));
+    // 1. Mots difficiles : je regarde, je cache, j'écris, je vérifie.
+    expect(find.byType(TextField), findsNothing);
+    var mots = 0;
+    while (find.byKey(const Key('cahier_vu')).evaluate().isNotEmpty) {
+      expect(find.byKey(const Key('cahier_mot_affiche')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('cahier_vu')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('cahier_mot_affiche')), findsNothing);
+      expect(find.byKey(const Key('cahier_mot_cache')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('cahier_ecrit')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('cahier_mot_affiche')), findsOneWidget);
+      await tester.tap(
+        find.byKey(Key(mots == 1 ? 'cahier_mot_ko' : 'cahier_mot_ok')),
+      );
+      await tester.pumpAndSettle();
+      mots++;
+    }
+    expect(mots, 8);
+
+    // 2. La dictée : tout le texte lu une fois, puis par groupes ; jamais écrit.
+    final phrases = dicteeSintra().phrases;
+    expect(find.byKey(const Key('cahier_commencer_dictee')), findsNothing);
+    await tester.tap(find.byKey(const Key('cahier_ecouter_texte')));
     await tester.pumpAndSettle();
-    expect(find.text(premier), findsNothing);
-    final champ = tester.widget<TextField>(
-      find.byKey(const Key('saisie_dictee')),
-    );
-    expect(champ.autocorrect, isFalse);
-    expect(champ.enableSuggestions, isFalse);
-    expect(champ.spellCheckConfiguration!.spellCheckEnabled, isFalse);
+    expect(voix.lus.last, phrases.join(' '));
+    await tester.tap(find.byKey(const Key('cahier_commencer_dictee')));
+    await tester.pumpAndSettle();
+    var groupes = 0;
+    while (find.byKey(const Key('cahier_suivant')).evaluate().isNotEmpty) {
+      expect(find.byType(TextField), findsNothing);
+      for (final p in phrases) {
+        expect(
+          find.textContaining(p.split(' ').take(2).join(' ')),
+          findsNothing,
+          reason: 'le texte ne s\'affiche jamais',
+        );
+      }
+      expect(find.textContaining('Majuscule ? Point ?'), findsOneWidget);
+      final avant = voix.lus.length;
+      await tester.tap(find.byKey(const Key('cahier_repeter')));
+      await tester.tap(find.byKey(const Key('cahier_lent')));
+      expect(voix.lus.length, avant + 2);
+      expect(voix.lus.last, voix.lus[avant]);
+      await tester.tap(find.byKey(const Key('cahier_suivant')));
+      await tester.pumpAndSettle();
+      groupes++;
+    }
+    expect(groupes, greaterThan(phrases.length));
 
-    Future<void> ecrire(String t) async {
-      await tester.enterText(find.byKey(const Key('saisie_dictee')), t);
-      await tester.tap(find.text('Vérifier'));
+    // 3. Je me relis : tout le texte, puis 3 questions.
+    await tester.tap(find.byKey(const Key('cahier_relire')));
+    expect(voix.lus.last, phrases.join(' '));
+    await tester.tap(find.byKey(const Key('cahier_relu')));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 3; i++) {
+      expect(find.textContaining('Question ${i + 1} sur 3'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('cahier_question_ok')));
       await tester.pumpAndSettle();
     }
 
-    await ecrire(premier.substring(0, premier.length - 1));
-    expect(find.byKey(const Key('faute_surlignee')), findsOneWidget);
-    expect(champ.controller!.text, isEmpty, reason: 'mot isolé : champ vidé');
-    expect(find.text(premier), findsNothing, reason: 'pas encore montré');
-    await ecrire('${premier}x');
-    expect(find.byKey(const Key('bon_texte')), findsOneWidget);
-    expect(find.text('Réécris-le juste'), findsOneWidget);
-    await ecrire(premier);
-    expect(find.text('Suivant'), findsOneWidget);
-    final cle = cleMot('fr', premier);
-    expect(MemoireService().memoire.etat(cle)!.ratees, 1);
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getStringList('seance_vus_$kTitreSintra'), [cle]);
-
-    await tester.tap(find.byKey(const Key('reecouter')));
-    await tester.tap(find.text('Suivant'));
+    // 4. Je me corrige : le bon texte, mots touchés en rouge, réécriture.
+    await tester.tap(find.byKey(const Key('cahier_puce_1')));
     await tester.pumpAndSettle();
-    final second = motAffiche();
-    expect(second, isNot(premier));
-    expect(voix.lus.last, contains(second));
-    await _fermer(tester);
+    await tester.tap(find.byKey(const Key('cahier_phrase_suivante')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cahier_phrase_suivante')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cahier_phrase_suivante')));
+    await tester.pumpAndSettle();
+    expect(find.text('gens'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('cahier_reecrit')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('cahier_etoile_1')), findsOneWidget);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('${kTitreSintra}_star_astuces'), isTrue);
+    expect(prefs.getBool('${kTitreSintra}_star_train'), isTrue);
+    expect(prefs.getBool('${kTitreSintra}_star_quiz'), isNot(true));
+    final histo = lireHistoriqueRouges(
+      prefs.getString(cleMotsRouges(kTitreSintra)),
+    );
+    expect(histo.single.rouges, ['gens']);
+    expect(histo.single.jour, '2026-11-24');
+    expect(histo.single.difficiles, hasLength(1));
+    // Les confettis des étoiles ne « se posent » jamais : on avance le temps.
+    await tester.tap(find.byKey(const Key('cahier_terminer')));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 10));
   });
 
   testWidgets('bilan : la phrase reste dans le champ pour être corrigée', (
@@ -193,21 +237,29 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Toutes les activités'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('activite_bilan')), findsOneWidget);
-    // Aucun mot découvert : la dictée de mots reste une dictée.
-    await tester.tap(find.byKey(const Key('activite_mots')));
+    // Page de la dictée : une seule séance, sur cahier, sans clavier.
+    expect(find.byKey(const Key('activite_cahier')), findsOneWidget);
+    expect(find.byKey(const Key('activite_mots')), findsNothing);
+    expect(find.byKey(const Key('activite_bilan')), findsNothing);
+    expect(find.textContaining('chasse aux fautes (bientôt)'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('activite_cahier')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('24 mots et 6 formes'), findsOneWidget);
-    await tester.pageBack();
+    await tester.tap(find.byKey(const Key('cahier_commencer')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('activite_bilan')));
-    await tester.pumpAndSettle();
+    // Les mots difficiles se font sans voix ; la dictée, elle, en demande une.
+    while (find.byKey(const Key('cahier_vu')).evaluate().isNotEmpty) {
+      await tester.tap(find.byKey(const Key('cahier_vu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('cahier_ecrit')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('cahier_mot_ok')));
+      await tester.pumpAndSettle();
+    }
     expect(find.textContaining('Pas de voix française'), findsOneWidget);
-    expect(find.text('Commencer'), findsNothing);
-    await tester.tap(find.text('Revenir'));
-    await tester.pumpAndSettle();
-    // L'ancienne activité « Les verbes » n'existe plus.
-    expect(find.text('Les verbes'), findsNothing);
+    final ecouter = tester.widget<ElevatedButton>(
+      find.byKey(const Key('cahier_ecouter_texte')),
+    );
+    expect(ecouter.onPressed, isNull);
     expect(voix.lus, isEmpty);
     await _fermer(tester);
   });

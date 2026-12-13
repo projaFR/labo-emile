@@ -928,3 +928,16 @@ bool etoileSeance(
   required int rates,
   required bool toutDecouvert,
 }) => rates == 0 && (activite != ActiviteDictee.decouvrir || toutDecouvert);
+
+/// Mots pièges de la feuille pour l'étape « mots difficiles » de la dictée sur
+/// cahier : les moins sûrs d'abord (jamais vus en premier), au plus [max], dans
+/// l'ordre de la feuille à égalité.
+List<MotDictee> motsPiegesDeLaDictee(
+  DicteeModel d,
+  Memoire m, {
+  int max = 8,
+}) => _faiblesDabord<MotDictee>(
+  d.mots,
+  (x) => cleMot(d.langue, x.mot),
+  m,
+).take(max).toList();

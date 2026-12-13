@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data/database.dart';
 import '../logic/accueil_logic.dart';
 import '../logic/ce_soir_logic.dart';
+import '../logic/dictee_cahier_logic.dart';
 import '../logic/dictee_logic.dart';
 import '../logic/edition_logic.dart';
 import '../logic/lecon_json_logic.dart';
@@ -30,6 +31,7 @@ import '../widgets/confetti_couche.dart';
 import '../widgets/dialogue_maj.dart';
 import '../widgets/route_rapide.dart';
 import 'aujourdhui_view.dart';
+import 'dictee_cahier_screen.dart';
 import 'dictee_edition_view.dart';
 import 'dictee_hub_screen.dart';
 import 'dictee_seance_screen.dart';
@@ -587,10 +589,8 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     Navigator.of(context).push(
       RouteRapide(
-        builder: (_) => RevisionView(
-          questions: qs,
-          onTerminee: _recompenseRevision,
-        ),
+        builder: (_) =>
+            RevisionView(questions: qs, onTerminee: _recompenseRevision),
       ),
     );
   }
@@ -738,6 +738,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         memoire: () => _memoire,
                         vus: () => _motsVus[r.lecon.titre] ?? const {},
                         lancer: (a) => _lancerDictee(r, a),
+                        lancerCahier: () => _lancerDicteeCahier(r),
                         classer: () => _lancerClassement(r),
                         horloge: widget.horloge,
                       )
@@ -807,9 +808,57 @@ class _HomeScreenState extends State<HomeScreen> {
       dicteeCouranteParLangue(_toutesDuNiveau, 'en') ??
       dicteeCouranteParLangue(_toutes, 'en');
 
+  /// Dictée sur cahier (français) : Émile écrit à la main, sans clavier. Les
+  /// mots rouges sont gardés sur l'appareil (`dictee_rouges_<titre>`).
+  Future<void> _lancerDicteeCahier(LeconRef r) async {
+    final d = r.lecon.dictee!;
+    final titre = r.lecon.titre;
+    if (_navParcours) return;
+    _navParcours = true;
+    await Navigator.of(context).push(
+      RouteRapide(
+        builder: (_) => DicteeCahierScreen(
+          dictee: d,
+          titre: titre,
+          motsPieges: motsPiegesDeLaDictee(d, _memoire),
+          voix: _voix,
+          etoilesAvant: _etoilesDe(titre),
+          onEtoile: (i) => _unlockLessonStar(titre, i),
+          onRouges: (rouges, difficiles) =>
+              _enregistrerMotsRouges(titre, rouges, difficiles),
+        ),
+      ),
+    );
+    _navParcours = false;
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _enregistrerMotsRouges(
+    String titre,
+    List<String> rouges,
+    List<String> difficiles,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    final cle = cleMotsRouges(titre);
+    await prefs.setString(
+      cle,
+      ajouterSeanceRouges(
+        prefs.getString(cle),
+        SeanceRouges(
+          jour: jourLocal(widget.horloge()),
+          rouges: rouges,
+          difficiles: difficiles,
+        ),
+      ),
+    );
+  }
+
   Future<void> _lancerDictee(LeconRef r, ActiviteDictee activite) async {
     final d = r.lecon.dictee!;
     final titre = r.lecon.titre;
+    // Dictée de français : sur cahier, sans clavier. (L'anglais garde pour
+    // l'instant la séance au clavier, refaite plus tard.)
+    if (d.langue != 'en') return _lancerDicteeCahier(r);
     final choisis = composerSeance(
       activite,
       d,
@@ -1168,7 +1217,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _importer(String matiere, LessonModel newLesson) async {
     final lecon = newLesson.dateAjout == null
-        ? newLesson.copyWith(dateAjout: DateTime.now().toUtc().toIso8601String())
+        ? newLesson.copyWith(
+            dateAjout: DateTime.now().toUtc().toIso8601String(),
+          )
         : newLesson;
     // Même titre sous une autre matière : l'ancien document de synchro doit
     // disparaître, sinon il reviendrait.
@@ -1316,6 +1367,13 @@ class _HomeScreenState extends State<HomeScreen> {
         {...vus, ...?prefs.getStringList('seance_vus_$propre')}.toList(),
       );
       await prefs.remove('seance_vus_$ancienTitre');
+    }
+    final rouges = prefs.getString(cleMotsRouges(ancienTitre));
+    if (rouges != null) {
+      if (prefs.getString(cleMotsRouges(propre)) == null) {
+        await prefs.setString(cleMotsRouges(propre), rouges);
+      }
+      await prefs.remove(cleMotsRouges(ancienTitre));
     }
     if (prefs.getString('derniere_lecon_importee') == ancienTitre) {
       await prefs.setString('derniere_lecon_importee', propre);

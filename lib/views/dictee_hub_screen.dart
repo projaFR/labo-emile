@@ -17,6 +17,9 @@ class DicteeHubScreen extends StatefulWidget {
   /// Clés des mots déjà découverts.
   final Set<String> Function() vus;
   final Future<void> Function(ActiviteDictee activite) lancer;
+
+  /// Dictée de français : la séance sur cahier (sans clavier).
+  final Future<void> Function()? lancerCahier;
   final Horloge horloge;
 
   /// « Modifier la leçon » (protégé par le code parent).
@@ -32,6 +35,7 @@ class DicteeHubScreen extends StatefulWidget {
     required this.memoire,
     required this.vus,
     required this.lancer,
+    this.lancerCahier,
     this.horloge = DateTime.now,
     this.onModifier,
     this.classer,
@@ -68,6 +72,7 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
     final memoire = widget.memoire();
     final vus = widget.vus();
     final etoiles = widget.etoiles();
+    final surCahier = d.langue != 'en' && widget.lancerCahier != null;
     final duJour = proposerActivite(widget.horloge(), d, vus);
     final bilan = dateDuBilan(d);
     final total = clesDictee(d).length;
@@ -114,8 +119,13 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  '⭐ ${nombreEtapesFaites(etoiles)}/3   🧠 $pct % bien sûrs '
-                  '($total mots et formes)',
+                  surCahier
+                      ? '${etoiles[0] ? '⭐' : '☆'} dictée écrite   '
+                            '${etoiles[1] ? '⭐' : '☆'} correction faite   '
+                            '🔒 chasse aux fautes (bientôt)'
+                      : '⭐ ${nombreEtapesFaites(etoiles)}/3   🧠 $pct % bien '
+                            'sûrs ($total mots et formes)',
+                  key: const Key('etoiles_dictee'),
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
                 if (bilan != null)
@@ -142,35 +152,58 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                   ),
                 ],
                 const SizedBox(height: 12),
-                for (final a in activitesDisponibles(d))
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Card(
-                      color: a == duJour ? const Color(0xFFFFF8E1) : null,
-                      child: ListTile(
-                        key: Key('activite_${a.name}'),
-                        minVerticalPadding: 14,
-                        leading: Text(
-                          a.icone,
-                          style: const TextStyle(fontSize: 28),
-                        ),
-                        title: Text(
-                          a.nom,
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        subtitle: Text(
-                          [
-                            if (a == duJour) 'Conseillé aujourd\'hui',
-                            _detail(a, d, vus),
-                          ].join('\n'),
-                        ),
-                        trailing: a.etoile < etoiles.length && etoiles[a.etoile]
-                            ? const Text('⭐', style: TextStyle(fontSize: 22))
-                            : const Icon(Icons.chevron_right),
-                        onTap: () => _lancer(a),
+                if (surCahier)
+                  Card(
+                    color: const Color(0xFFFFF8E1),
+                    child: ListTile(
+                      key: const Key('activite_cahier'),
+                      minVerticalPadding: 14,
+                      leading: const Text('📓', style: TextStyle(fontSize: 28)),
+                      title: const Text(
+                        'Dictée sur cahier',
+                        style: TextStyle(fontWeight: FontWeight.bold),
                       ),
+                      subtitle: const Text(
+                        'Mots difficiles, dictée, je me relis, je me corrige',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () async {
+                        await widget.lancerCahier!();
+                        if (mounted) setState(() {});
+                      },
                     ),
                   ),
+                if (!surCahier)
+                  for (final a in activitesDisponibles(d))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Card(
+                        color: a == duJour ? const Color(0xFFFFF8E1) : null,
+                        child: ListTile(
+                          key: Key('activite_${a.name}'),
+                          minVerticalPadding: 14,
+                          leading: Text(
+                            a.icone,
+                            style: const TextStyle(fontSize: 28),
+                          ),
+                          title: Text(
+                            a.nom,
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          subtitle: Text(
+                            [
+                              if (a == duJour) 'Conseillé aujourd\'hui',
+                              _detail(a, d, vus),
+                            ].join('\n'),
+                          ),
+                          trailing:
+                              a.etoile < etoiles.length && etoiles[a.etoile]
+                              ? const Text('⭐', style: TextStyle(fontSize: 22))
+                              : const Icon(Icons.chevron_right),
+                          onTap: () => _lancer(a),
+                        ),
+                      ),
+                    ),
                 if (aClasser)
                   Card(
                     child: ListTile(
