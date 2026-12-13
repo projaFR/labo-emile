@@ -242,16 +242,19 @@ class PastilleMedaille extends StatelessWidget {
 
 /// Médaillon circulaire pour une table de multiplication (`×2` à `×10`) avec
 /// le même système Bronze / Argent / Or / Diamant que les badges de leçons.
+/// [texte] remplace `×table` (médailles des dictées : 🥉 🥈 🥇 💎).
 class MedailleTable extends StatelessWidget {
   final int table;
   final NiveauBadge niveau;
   final double diametre;
+  final String? texte;
 
   const MedailleTable({
     super.key,
-    required this.table,
+    this.table = 0,
     required this.niveau,
     this.diametre = 52,
+    this.texte,
   });
 
   @override
@@ -293,7 +296,7 @@ class MedailleTable extends StatelessWidget {
                 ),
               ),
               child: Text(
-                '×$table',
+                texte ?? '×$table',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: style.icone,

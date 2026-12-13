@@ -260,8 +260,7 @@ class SeanceCahier {
 // ── Mots rouges enregistrés ─────────────────────────────────────────────────
 
 /// Clé de stockage local (SharedPreferences) des mots rouges d'une dictée.
-/// Données locales : elles ne sont ni synchronisées ni sauvegardées avant le
-/// lot « médailles ».
+/// Depuis 2.0.40 : synchronisés (`dictees` de la progression) et sauvegardés.
 String cleMotsRouges(String titre) => 'dictee_rouges_$titre';
 
 /// Les mots rouges d'une séance, et les mots difficiles ratés à l'étape 1.
@@ -271,16 +270,43 @@ class SeanceRouges {
   final List<String> rouges;
   final List<String> difficiles;
 
+  /// Identité de la séance (horodatage de sa création, 2.0.40) : sert à la
+  /// retrouver d'un appareil à l'autre. Absente d'une séance plus ancienne.
+  final String? id;
+
+  /// Dernière retouche de « Papa vérifie » (horodatage) ; la plus récente gagne
+  /// à la fusion entre appareils.
+  final String? maj;
+
   const SeanceRouges({
     required this.jour,
     required this.rouges,
     this.difficiles = const [],
+    this.id,
+    this.maj,
   });
+
+  /// Même séance, avec d'autres mots rouges (retouche de « Papa vérifie »).
+  SeanceRouges avecRouges(List<String> nouveaux, String majLe) => SeanceRouges(
+    jour: jour,
+    rouges: nouveaux,
+    difficiles: difficiles,
+    id: id,
+    maj: majLe,
+  );
+
+  /// Ce qui permet de reconnaître la même séance sur deux appareils.
+  String get identite =>
+      id ??
+      'x|$jour|${(rouges.map((m) => m.toLowerCase()).toList()..sort()).join(',')}'
+          '|${(difficiles.map((m) => m.toLowerCase()).toList()..sort()).join(',')}';
 
   Map<String, dynamic> toJson() => {
     'jour': jour,
     'rouges': rouges,
     if (difficiles.isNotEmpty) 'difficiles': difficiles,
+    if (id != null) 'id': id,
+    if (maj != null) 'maj': maj,
   };
 }
 
@@ -304,6 +330,8 @@ List<SeanceRouges> lireHistoriqueRouges(String? json) {
             jour: s['jour'] as String,
             rouges: _listeTextes(s['rouges']),
             difficiles: _listeTextes(s['difficiles']),
+            id: s['id'] is String ? s['id'] as String : null,
+            maj: s['maj'] is String ? s['maj'] as String : null,
           ),
     ];
   } catch (_) {
@@ -311,16 +339,60 @@ List<SeanceRouges> lireHistoriqueRouges(String? json) {
   }
 }
 
+/// Nombre de séances gardées dans l'historique d'une dictée.
+const int kSeancesGardees = 30;
+
+String ecrireHistoriqueRouges(List<SeanceRouges> seances) => jsonEncode({
+  'v': 1,
+  'seances': [for (final x in seances) x.toJson()],
+});
+
 /// Ajoute une séance à l'historique (les [max] dernières sont gardées).
-String ajouterSeanceRouges(String? json, SeanceRouges s, {int max = 30}) {
+String ajouterSeanceRouges(
+  String? json,
+  SeanceRouges s, {
+  int max = kSeancesGardees,
+}) {
   final toutes = [...lireHistoriqueRouges(json), s];
   final gardees = toutes.length > max
       ? toutes.sublist(toutes.length - max)
       : toutes;
-  return jsonEncode({
-    'v': 1,
-    'seances': [for (final x in gardees) x.toJson()],
-  });
+  return ecrireHistoriqueRouges(gardees);
+}
+
+/// « Papa vérifie » : remplace les mots rouges de la dernière séance (celle
+/// qui vient de finir). Sans séance, en crée une pour [jour].
+String remplacerRougesDerniereSeance(
+  String? json,
+  List<String> rouges, {
+  required String jour,
+  required String maj,
+}) {
+  final h = lireHistoriqueRouges(json);
+  if (h.isEmpty) {
+    return ecrireHistoriqueRouges([
+      SeanceRouges(jour: jour, rouges: rouges, id: maj, maj: maj),
+    ]);
+  }
+  return ecrireHistoriqueRouges([
+    ...h.sublist(0, h.length - 1),
+    h.last.avecRouges(rouges, maj),
+  ]);
+}
+
+/// Les mots rouges du texte d'après les mots choisis (en minuscules), sans
+/// doublon et dans l'ordre du texte, avec leur écriture du texte.
+List<String> rougesDuTexte(List<String> phrases, Set<String> choisis) {
+  final vus = <String>{};
+  final res = <String>[];
+  for (final p in phrases) {
+    for (final morceau in motsDeLaPhrase(p)) {
+      final m = nettoyerMot(morceau);
+      final cle = m.toLowerCase();
+      if (m.isNotEmpty && choisis.contains(cle) && vus.add(cle)) res.add(m);
+    }
+  }
+  return res;
 }
 
 /// Mots rouges de la dernière séance (ceux à retravailler).

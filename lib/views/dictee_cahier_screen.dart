@@ -5,13 +5,17 @@ import 'package:flutter/material.dart';
 import '../logic/chasse_fautes_logic.dart';
 import '../logic/chasse_jeu_logic.dart';
 import '../logic/dictee_cahier_logic.dart';
+import '../logic/dictee_medailles_logic.dart';
 import '../logic/texte_maths.dart';
 import '../models/lesson_model.dart';
 import '../services/sound_service.dart';
 import '../services/voix.dart';
 import '../services/voix_base.dart';
 import '../theme.dart';
+import '../widgets/medailles_dictee.dart';
 import 'chasse_fautes_screen.dart';
+import 'papa_verifie_screen.dart';
+import 'pin_gate.dart';
 
 /// Séance de dictée sur cahier : Émile écrit à la main, l'appli dicte. Aucun
 /// champ de saisie, aucun clavier, et le texte n'est jamais montré pendant la
@@ -40,6 +44,21 @@ class DicteeCahierScreen extends StatefulWidget {
   /// Étoiles déjà gagnées (pour l'écran final).
   final List<bool> etoilesAvant;
 
+  /// Médailles de la dictée avant la séance (pour montrer les nouvelles).
+  final MedaillesDictee medaillesAvant;
+
+  /// La séance est finie : les médailles de la dictée avec les étoiles de la
+  /// séance (calculées et enregistrées par l'appelant). Sans lui, pas de
+  /// médailles à l'écran final.
+  final MedaillesDictee Function(List<bool> etoiles)? medaillesFin;
+
+  /// « Papa vérifie » (facultatif) : les mots rouges corrigés par le parent ;
+  /// rend les médailles à jour. Sans lui, le bouton n'est pas montré.
+  final Future<MedaillesDictee> Function(List<String> rouges)? onPapaVerifie;
+
+  /// Demande le code parent (celui de l'Espace Parent par défaut).
+  final Future<bool> Function(BuildContext context)? demanderCode;
+
   const DicteeCahierScreen({
     super.key,
     required this.dictee,
@@ -51,6 +70,10 @@ class DicteeCahierScreen extends StatefulWidget {
     this.onChasse,
     this.graine,
     this.etoilesAvant = const [false, false, false],
+    this.medaillesAvant = const MedaillesDictee(),
+    this.medaillesFin,
+    this.onPapaVerifie,
+    this.demanderCode,
   });
 
   @override
@@ -77,6 +100,11 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
   bool _relu = false;
 
   bool _rougesEnvoyes = false;
+
+  /// Écran final : médailles (calculées une fois) et mots rouges corrigés par
+  /// « Papa vérifie ».
+  MedaillesDictee? _medaillesFin;
+  List<String>? _rougesPapa;
 
   /// Étape 5 : la chasse aux fautes (fabriquée une fois la correction faite).
   ChasseFautes? _chasse;
@@ -581,10 +609,37 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
   ];
 
   // ── Fin ──────────────────────────────────────────────────────────────────
+  /// « Papa vérifie » : code parent, puis le parent touche les mots du texte.
+  /// Aucune étoile n'est retirée.
+  Future<void> _papaVerifie() async {
+    final demander = widget.demanderCode ?? demanderCodeParent;
+    if (!await demander(context) || !mounted) return;
+    final res = await Navigator.of(context).push<List<String>>(
+      MaterialPageRoute(
+        builder: (_) => PapaVerifieScreen(
+          phrases: _s.phrases,
+          rouges: _rougesPapa ?? _s.rouges,
+        ),
+      ),
+    );
+    if (res == null || !mounted) return;
+    final m = await widget.onPapaVerifie!(res);
+    if (!mounted) return;
+    setState(() {
+      _rougesPapa = res;
+      _medaillesFin = m;
+    });
+  }
+
   List<Widget> _fin() {
     final e1 = _s.etoile1 || widget.etoilesAvant[0];
     final e2 = _s.etoile2 || widget.etoilesAvant[1];
     final e3 = _s.etoile3 || widget.etoilesAvant[2];
+    final medaillesFin = widget.medaillesFin;
+    if (medaillesFin != null) {
+      _medaillesFin ??= medaillesFin([e1, e2, e3]);
+    }
+    final medailles = _medaillesFin;
     Widget etoile(String cle, bool gagnee, String texte) => Column(
       key: Key(cle),
       children: [
@@ -623,8 +678,35 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
           etoile('cahier_etoile_3', e3, 'Chasse aux fautes'),
         ],
       ),
+      if (medailles != null) ...[
+        const SizedBox(height: 18),
+        MedaillesDicteeRangee(
+          medailles: medailles,
+          nouvelles: medailles.nouvellesPar(widget.medaillesAvant),
+        ),
+      ],
+      if (_rougesPapa != null) ...[
+        const SizedBox(height: 10),
+        Text(
+          'Papa a vérifié : ${_rougesPapa!.length} mot'
+          '${_rougesPapa!.length > 1 ? 's' : ''} rouge'
+          '${_rougesPapa!.length > 1 ? 's' : ''}.',
+          key: const Key('papa_a_verifie'),
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 14, color: LaboPalette.muted),
+        ),
+      ],
       const SizedBox(height: 10),
       _gros('cahier_terminer', 'Terminer', () => Navigator.of(context).pop()),
+      if (widget.onPapaVerifie != null)
+        TextButton(
+          key: const Key('papa_verifie'),
+          onPressed: _papaVerifie,
+          child: const Text(
+            '👨 Papa vérifie',
+            style: TextStyle(fontSize: 13, color: LaboPalette.muted),
+          ),
+        ),
     ];
   }
 }

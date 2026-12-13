@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../models/lesson_model.dart';
 import 'ce_soir_logic.dart';
+import 'dictee_sync_logic.dart';
 import 'edition_logic.dart';
 import 'memoire.dart';
 import 'renommage_logic.dart';
@@ -454,6 +455,10 @@ class ProgressionSync {
   /// Configuration des tables de multiplication (depuis 2.0.34).
   final ConfigTables? tablesConfig;
 
+  /// Mots rouges, réussites, niveau 2, médailles et marqueur de la conversion
+  /// des anciennes étoiles de dictée (depuis 2.0.40).
+  final DonneesDictees dictees;
+
   const ProgressionSync({
     required this.diamants,
     required this.diamantsModifieLe,
@@ -470,6 +475,7 @@ class ProgressionSync {
     this.corrections = const {},
     this.evaluations = const [],
     this.tablesConfig,
+    this.dictees = const DonneesDictees(),
   });
 
   String toJsonString() {
@@ -501,6 +507,7 @@ class ProgressionSync {
         'evaluations': [for (final e in evalsTriees) e.toJson()],
       if (tablesConfig != null && tablesConfig!.aSynchroniser)
         'tablesConfig': tablesConfig!.toJson(),
+      if (!dictees.estVide) 'dictees': dictees.toJson(),
     });
   }
 
@@ -581,6 +588,7 @@ class ProgressionSync {
         corrections: correctionsDepuis(m['corrections']),
         evaluations: evaluations,
         tablesConfig: ConfigTables.tryFromJson(m['tablesConfig']),
+        dictees: DonneesDictees.tryFromJson(m['dictees']),
       );
     } catch (_) {
       return null;
@@ -644,6 +652,7 @@ ProgressionSync appliquerRenommages(
   final masquees = p.questionsMasquees.toSet();
   var evaluations = List<EvaluationProgramme>.from(p.evaluations);
   var derniere = p.derniereLeconImportee;
+  var dictees = p.dictees;
 
   // Dans l'ordre : A devenu B puis C arrive bien à C.
   final ordre = renommages.entries.toList()
@@ -680,6 +689,7 @@ ProgressionSync appliquerRenommages(
             : ev,
     ];
     if (derniere == de) derniere = r.vers;
+    dictees = dictees.renommer(de, r.vers);
   }
 
   var masqueesFinales = masquees;
@@ -713,6 +723,45 @@ ProgressionSync appliquerRenommages(
     corrections: corrections,
     evaluations: evaluations,
     tablesConfig: p.tablesConfig,
+    dictees: dictees,
+  );
+}
+
+/// Convertit en mémoire les anciennes étoiles de dictée de [p] si [p] n'est pas
+/// encore marquée comme convertie : médaille Bronze « déjà faite », étoiles
+/// remises à zéro, marqueur posé à [maintenant]. Sans effet sur une
+/// progression déjà convertie (donc idempotente) et sur les dictées d'anglais.
+ProgressionSync convertirProgressionDictees(
+  ProgressionSync p,
+  Set<String> titresFr,
+  String maintenant,
+) {
+  if (p.dictees.estConvertie) return p;
+  final r = convertirAnciennesEtoiles(
+    etoiles: p.etoiles,
+    medailles: p.dictees.medailles,
+    titresFr: titresFr,
+  );
+  return ProgressionSync(
+    diamants: p.diamants,
+    diamantsModifieLe: p.diamantsModifieLe,
+    resetLe: p.resetLe,
+    derniereLeconImportee: p.derniereLeconImportee,
+    revisionDiamantsJour: p.revisionDiamantsJour,
+    etoiles: r.etoiles,
+    cartesDiamant: p.cartesDiamant,
+    seanceVus: p.seanceVus,
+    memoireJson: p.memoireJson,
+    leconsBaseSupprimees: p.leconsBaseSupprimees,
+    questionsMasquees: p.questionsMasquees,
+    renommages: p.renommages,
+    corrections: p.corrections,
+    evaluations: p.evaluations,
+    tablesConfig: p.tablesConfig,
+    dictees: p.dictees.copieAvec(
+      convertieLe: maintenant,
+      medailles: r.medailles,
+    ),
   );
 }
 
@@ -725,6 +774,22 @@ ResultatFusionProgression fusionnerProgression(
   Iterable<LessonModel> lecons = const [],
   Iterable<LessonModel> leconsBase = const [],
 }) {
+  // Une progression qui n'a pas le marqueur de conversion porte des étoiles de
+  // dictée de l'ANCIEN système : on les convertit (en mémoire) avant de fusionner,
+  // pour qu'elles ne ressuscitent pas. Ensuite la fusion est une simple union.
+  final localeOrigine = locale;
+  final maintenant = (horloge?.call() ?? DateTime.now())
+      .toUtc()
+      .toIso8601String();
+  final titresFr = {
+    for (final l in lecons)
+      if (l.estDictee && l.dictee!.langue != 'en') l.titre,
+  };
+  locale = convertirProgressionDictees(locale, titresFr, maintenant);
+  final distanteOrigine = distante;
+  if (distante != null) {
+    distante = convertirProgressionDictees(distante, titresFr, maintenant);
+  }
   final choix = _choisirProgression(locale, distante, horloge: horloge);
   // Les renommages, évaluations et tables des deux côtés sont toujours gardés,
   // même après une remise à zéro.
@@ -744,6 +809,11 @@ ResultatFusionProgression fusionnerProgression(
     locale.tablesConfig,
     distante?.tablesConfig,
   );
+  // Les données de dictée sont toujours réunies, même après une remise à zéro.
+  final dictees = DonneesDictees.fusionner(
+    locale.dictees,
+    distante?.dictees ?? const DonneesDictees(),
+  );
   final base = ProgressionSync(
     diamants: choix.fusionnee.diamants,
     diamantsModifieLe: choix.fusionnee.diamantsModifieLe,
@@ -760,6 +830,7 @@ ResultatFusionProgression fusionnerProgression(
     corrections: choix.fusionnee.corrections,
     evaluations: evaluations,
     tablesConfig: tablesConfig,
+    dictees: dictees,
   );
   final fusionnee = (renommages.isEmpty && corrections.isEmpty)
       ? base
@@ -776,8 +847,9 @@ ResultatFusionProgression fusionnerProgression(
   final json = fusionnee.toJsonString();
   return ResultatFusionProgression(
     fusionnee: fusionnee,
-    doitEnvoyer: distante == null || json != distante.toJsonString(),
-    modifieLocalement: json != locale.toJsonString(),
+    doitEnvoyer:
+        distanteOrigine == null || json != distanteOrigine.toJsonString(),
+    modifieLocalement: json != localeOrigine.toJsonString(),
   );
 }
 

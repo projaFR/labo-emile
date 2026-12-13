@@ -12,7 +12,12 @@ import 'tables_logic.dart';
 /// (`custom_lessons`), mémoire par question (`memoire_v1`), réglages (sons,
 /// vibrations, chrono), `seance_vus_*`, `cartes_diamant_*`,
 /// `derniere_lecon_importee`, `revision_diamants_jour`, leçons de base
-/// supprimées, questions masquées, renommages et corrections de questions.
+/// supprimées, questions masquées, renommages et corrections de questions,
+/// et (2.0.40) les données de dictée : mots rouges (`dictee_rouges_*`),
+/// réussites (`dictee_reussites_*`), niveau 2 de la chasse (`chasse_niveau2_*`,
+/// `chasse_niveau2ok_*`), médailles (`dictee_medailles_*`) et le marqueur de
+/// conversion des anciennes étoiles (`dictee_conversion_v2`). Une ancienne
+/// appli ignore ces clés à la restauration.
 /// EXCLU : le code parent (`parent_pin`) et tout ce qui n'est pas listé ici.
 /// Le niveau est calculé à partir des diamants ; le combo n'est pas conservé
 /// (il repart de zéro à chaque lancement).
@@ -39,6 +44,7 @@ const Map<String, _Type> _clesFixes = {
   'corrections_questions_v1': _Type.texte,
   kCleEvaluations: _Type.texte,
   kCleConfigTables: _Type.texte,
+  'dictee_conversion_v2': _Type.texte,
 };
 
 /// (préfixe ou suffixe, type) des clés dont le nom contient un titre de leçon.
@@ -47,6 +53,14 @@ _Type? _typeDe(String cle) {
   if (fixe != null) return fixe;
   if (cle.startsWith('seance_vus_')) return _Type.listeTextes;
   if (cle.startsWith('cartes_diamant_')) return _Type.texte;
+  // Dictée (2.0.40) : mots rouges, réussites, niveau 2, médailles, marqueur.
+  if (cle.startsWith('dictee_rouges_') ||
+      cle.startsWith('dictee_reussites_') ||
+      cle.startsWith('dictee_medailles_')) {
+    return _Type.texte;
+  }
+  if (cle.startsWith('chasse_niveau2ok_')) return _Type.listeTextes;
+  if (cle.startsWith('chasse_niveau2_')) return _Type.booleen;
   if (cle.endsWith('_star_astuces') ||
       cle.endsWith('_star_train') ||
       cle.endsWith('_star_quiz')) {

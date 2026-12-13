@@ -16,6 +16,7 @@ import 'google_connexion.dart';
 import 'labo_firebase_auth.dart';
 import 'labo_firestore_client.dart';
 import 'labo_sync_plateforme.dart';
+import 'dictee_donnees_service.dart';
 import 'memoire_service.dart';
 import 'questions_masquees_service.dart';
 
@@ -518,6 +519,10 @@ class LaboSyncService extends ChangeNotifier {
       await MemoireService().charger();
       await _metaQueue;
       if (perimee()) return;
+      // Les anciennes étoiles de dictée de cet appareil sont converties AVANT
+      // de lire la progression locale : elles ne partent jamais vers Firestore.
+      final convertie = await convertirDicteesSiBesoin(prefs);
+      if (convertie) _signalerEcritureLocale();
       final meta = await _lireMeta(prefs);
       final lecons = [
         for (final liste in resLecons.localesFusionnees.values) ...liste,
@@ -630,6 +635,7 @@ class LaboSyncService extends ChangeNotifier {
       corrections: lireCorrections(prefs.getString(kCleCorrections)),
       evaluations: lireEvaluations(prefs.getString(kCleEvaluations)),
       tablesConfig: cfgTables.aSynchroniser ? cfgTables : null,
+      dictees: lireDonneesDictees(prefs),
     );
   }
 
@@ -688,6 +694,8 @@ class LaboSyncService extends ChangeNotifier {
     } else {
       await prefs.setString(kCleConfigTables, p.tablesConfig!.toJsonString());
     }
+
+    await ecrireDonneesDictees(prefs, p.dictees);
 
     await prefs.setString(MemoireService.kCle, p.memoireJson);
     await MemoireService().charger(forcer: true);

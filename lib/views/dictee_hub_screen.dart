@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import '../widgets/texte_maths_widget.dart';
 import '../logic/accueil_logic.dart';
 import '../logic/dictee_logic.dart';
+import '../logic/dictee_medailles_logic.dart';
 import '../logic/memoire.dart';
 import '../models/lesson_model.dart';
 import '../theme.dart';
+import '../widgets/medailles_dictee.dart';
 
 /// Page d'une dictée : la règle, l'avancée et toutes les activités, ouvertes
 /// n'importe quel jour. Celle du jour est mise en avant.
@@ -26,6 +28,13 @@ class DicteeHubScreen extends StatefulWidget {
 
   /// Le niveau 2 de la chasse est débloqué (une réussite au niveau 1).
   final bool Function()? niveau2Debloque;
+
+  /// Les médailles de la dictée (français) : Bronze, Argent, Or, Diamant.
+  final MedaillesDictee Function()? medailles;
+
+  /// Vrai si la dictée n'a jamais eu de mot rouge (autre règle d'Argent et de
+  /// Diamant, voir `dictee_medailles_logic.dart`).
+  final bool Function()? sansMotRouge;
   final Horloge horloge;
 
   /// « Modifier la leçon » (protégé par le code parent).
@@ -44,6 +53,8 @@ class DicteeHubScreen extends StatefulWidget {
     this.lancerCahier,
     this.lancerChasse,
     this.niveau2Debloque,
+    this.medailles,
+    this.sansMotRouge,
     this.horloge = DateTime.now,
     this.onModifier,
     this.classer,
@@ -137,6 +148,33 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                   key: const Key('etoiles_dictee'),
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
+                if (surCahier && widget.medailles != null) ...[
+                  const SizedBox(height: 10),
+                  Card(
+                    key: const Key('carte_medailles'),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        children: [
+                          MedaillesDicteeRangee(medailles: widget.medailles!()),
+                          const SizedBox(height: 8),
+                          Text(
+                            conseilMedailleDictee(
+                              widget.medailles!(),
+                              sansMotRouge: widget.sansMotRouge?.call() ?? false,
+                            ),
+                            key: const Key('conseil_medaille'),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: LaboPalette.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
                 if (bilan != null)
                   Text(
                     ecartJours(widget.horloge(), bilan) < 0

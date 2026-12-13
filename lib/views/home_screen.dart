@@ -9,6 +9,7 @@ import '../logic/ce_soir_logic.dart';
 import '../logic/chasse_fautes_logic.dart';
 import '../logic/chasse_jeu_logic.dart';
 import '../logic/dictee_cahier_logic.dart';
+import '../logic/dictee_medailles_logic.dart';
 import '../logic/dictee_logic.dart';
 import '../logic/edition_logic.dart';
 import '../logic/lecon_json_logic.dart';
@@ -20,6 +21,7 @@ import '../logic/tables_logic.dart';
 import '../logic/tri_lecons_logic.dart';
 import '../logic/trophees_logic.dart';
 import '../models/lesson_model.dart';
+import '../services/dictee_donnees_service.dart';
 import '../services/labo_sync_service.dart';
 import '../services/memoire_service.dart';
 import '../services/ordre_seance_service.dart';
@@ -86,6 +88,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Dictées : clés des mots déjà découverts, par titre.
   final Map<String, Set<String>> _motsVus = {};
+
+  /// Médailles des dictées de français, par titre (copie du stockage local).
+  final Map<String, MedaillesDictee> _medailles = {};
   List<EvaluationProgramme> _evaluations = [];
   ConfigTables _configTables = const ConfigTables();
   late final Voix _voix = widget.voix ?? creerVoix();
@@ -151,6 +156,8 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
     BadgeLecon? nouveauBadge;
     for (final r in _toutes) {
+      // Le badge d'une dictée de français suit ses médailles, pas la mémoire.
+      if (estDicteeFrancais(r.lecon)) continue;
       final b = badgePourLecon(r, _etoilesDe(r.lecon.titre), memoire: _memoire);
       final prev = _rangsBadgesConnus[r.lecon.titre] ?? 0;
       if (b.niveau.rang > prev) {
@@ -206,6 +213,12 @@ class _HomeScreenState extends State<HomeScreen> {
   void _loadProgress() async {
     final prefs = await SharedPreferences.getInstance();
     _prefs = prefs;
+    // Une seule fois par appareil : les anciennes étoiles de dictée deviennent
+    // une médaille Bronze « déjà faite » (voir CONTRAT_SYNC.md).
+    if (await convertirDicteesSiBesoin(prefs)) {
+      LaboSyncService().signalerChangementLocal();
+    }
+    if (!mounted) return;
     _chargerDepuis(prefs);
   }
 
@@ -264,6 +277,9 @@ class _HomeScreenState extends State<HomeScreen> {
             prefs.getBool('${l.titre}_star_quiz') ?? false,
           ];
           _lessonsRewards[l.titre] = etoiles;
+          if (estDicteeFrancais(l)) {
+            _medailles[l.titre] = medaillesStockees(prefs, l.titre);
+          }
           if (l.estDictee) {
             _motsVus[l.titre] = {
               ...?prefs.getStringList('seance_vus_${l.titre}'),
@@ -289,6 +305,7 @@ class _HomeScreenState extends State<HomeScreen> {
       });
     _lessonsRewards.clear();
     _motsVus.clear();
+    _medailles.clear();
     _evaluations = [];
     _configTables = const ConfigTables();
     // Sans attente quand c'est possible : personne ne doit voir (ni
@@ -307,6 +324,8 @@ class _HomeScreenState extends State<HomeScreen> {
     _matiereFiltre = null;
     await SettingsService().load();
     await MemoireService().charger(forcer: true);
+    // Une sauvegarde d'avant 2.0.40 rapporte d'anciennes étoiles de dictée.
+    await convertirDicteesSiBesoin(await SharedPreferences.getInstance());
     _rechargerDepuisDisque();
     LaboSyncService().signalerChangementLocal(remiseAZero: true);
   }
@@ -352,6 +371,7 @@ class _HomeScreenState extends State<HomeScreen> {
           prefs.setBool('${lessonTitle}_star_${_getStarKey(starIndex)}', true),
           prefs.setInt('emile_diamonds', _totalDiamonds),
         ]).then((_) => LaboSyncService().signalerChangementLocal());
+        _majMedailles(lessonTitle);
         SoundService().playStar();
         _confettiController.play();
         final etoilesLecon = _lessonsRewards[lessonTitle]!;
@@ -747,6 +767,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         niveau2Debloque: () =>
                             _prefs?.getBool(cleChasseNiveau2(r.lecon.titre)) ??
                             false,
+                        medailles: () => _medaillesDe(r.lecon.titre),
+                        sansMotRouge: () => _sansMotRouge(r.lecon.titre),
                         classer: () => _lancerClassement(r),
                         horloge: widget.horloge,
                       )
@@ -831,6 +853,9 @@ class _HomeScreenState extends State<HomeScreen> {
           motsPieges: motsPiegesDeLaDictee(d, _memoire),
           voix: _voix,
           etoilesAvant: _etoilesDe(titre),
+          medaillesAvant: _medaillesDe(titre),
+          medaillesFin: (etoiles) => _majMedailles(titre, etoiles: etoiles),
+          onPapaVerifie: (rouges) => _papaVerifie(titre, rouges),
           onEtoile: (i) => _unlockLessonStar(titre, i),
           onRouges: (rouges, difficiles) =>
               _enregistrerMotsRouges(titre, rouges, difficiles),
@@ -851,17 +876,113 @@ class _HomeScreenState extends State<HomeScreen> {
     _motsRougesCache = null;
     final prefs = _prefs ?? await SharedPreferences.getInstance();
     final cle = cleMotsRouges(titre);
+    final maintenant = widget.horloge();
     await prefs.setString(
       cle,
       ajouterSeanceRouges(
         prefs.getString(cle),
         SeanceRouges(
-          jour: jourLocal(widget.horloge()),
+          jour: jourLocal(maintenant),
           rouges: rouges,
           difficiles: difficiles,
+          id: maintenant.toUtc().toIso8601String(),
         ),
       ),
     );
+    _majMedailles(titre);
+    LaboSyncService().signalerChangementLocal();
+  }
+
+  // ── Médailles de la dictée, « Papa vérifie » ─────────────────────────────
+  MedaillesDictee _medaillesDe(String titre) =>
+      _medailles[titre] ?? const MedaillesDictee();
+
+  DicteeModel? _dicteeFrancais(String titre) {
+    for (final r in _toutes) {
+      if (r.lecon.titre == titre && estDicteeFrancais(r.lecon)) {
+        return r.lecon.dictee;
+      }
+    }
+    return null;
+  }
+
+  /// Vrai si la dictée n'a jamais eu de mot rouge.
+  bool _sansMotRouge(String titre) {
+    final h = lireHistoriqueRouges(_prefs?.getString(cleMotsRouges(titre)));
+    return h.isNotEmpty && h.every((s) => s.rouges.isEmpty);
+  }
+
+  /// Le badge d'une leçon ; celui d'une dictée de français montre sa médaille.
+  BadgeLecon _badgeLecon(LeconRef r) {
+    final b = badgePourLecon(r, _etoilesDe(r.lecon.titre), memoire: _memoire);
+    return estDicteeFrancais(r.lecon)
+        ? badgeAvecNiveau(b, _medaillesDe(r.lecon.titre).niveau)
+        : b;
+  }
+
+  /// Recalcule les médailles d'une dictée de français (une médaille gagnée
+  /// n'est jamais perdue), les enregistre et prévient la synchro. Avec
+  /// [annoncer], une nouvelle médaille est annoncée.
+  MedaillesDictee _majMedailles(
+    String titre, {
+    List<bool>? etoiles,
+    bool annoncer = false,
+  }) {
+    final prefs = _prefs;
+    final d = _dicteeFrancais(titre);
+    if (prefs == null || d == null) return _medaillesDe(titre);
+    final avant = medaillesStockees(prefs, titre);
+    final apres = majMedaillesDictee(
+      prefs,
+      titre,
+      etoiles ?? _etoilesDe(titre),
+      jour: jourLocal(widget.horloge()),
+      jourBilan: jourBilanDe(d),
+    );
+    _medailles[titre] = apres;
+    final nouvelles = apres.nouvellesPar(avant);
+    if (nouvelles.isNotEmpty) {
+      LaboSyncService().signalerChangementLocal();
+      if (annoncer && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${nouvelles.last.emoji} Médaille ${nouvelles.last.libelle} '
+              'pour « $titre » !',
+            ),
+            backgroundColor: LaboPalette.warn,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    }
+    return apres;
+  }
+
+  /// « Papa vérifie » : le parent a corrigé les mots rouges de la séance qui
+  /// vient de finir. Les mots rouges (donc la Révision du jour) changent ;
+  /// aucune étoile n'est retirée et aucune médaille perdue.
+  Future<MedaillesDictee> _papaVerifie(
+    String titre,
+    List<String> rouges,
+  ) async {
+    _motsRougesCache = null;
+    final prefs = _prefs ?? await SharedPreferences.getInstance();
+    final maintenant = widget.horloge();
+    final cle = cleMotsRouges(titre);
+    await prefs.setString(
+      cle,
+      remplacerRougesDerniereSeance(
+        prefs.getString(cle),
+        rouges,
+        jour: jourLocal(maintenant),
+        maj: maintenant.toUtc().toIso8601String(),
+      ),
+    );
+    final m = _majMedailles(titre);
+    LaboSyncService().signalerChangementLocal();
+    if (mounted) setState(() {});
+    return m;
   }
 
   /// Chasse aux fautes seule sur le texte de la dictée (niveau 1 ou 2), en
@@ -920,6 +1041,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (debloqueNiveau2(c)) {
       await prefs.setBool(cleChasseNiveau2(titre), true);
     }
+    if (c.niveau == 2 && c.reussie) {
+      await noterNiveau2Reussi(prefs, titre, jourLocal(widget.horloge()));
+    }
     final voulus = {for (final m in rouges) m.toLowerCase()};
     final cle = cleReussitesRouges(titre);
     var json = prefs.getString(cle);
@@ -935,6 +1059,8 @@ class _HomeScreenState extends State<HomeScreen> {
       change = true;
     }
     if (change) await prefs.setString(cle, json!);
+    _majMedailles(titre, annoncer: true);
+    LaboSyncService().signalerChangementLocal();
     if (mounted) setState(() {});
   }
 
@@ -1017,6 +1143,8 @@ class _HomeScreenState extends State<HomeScreen> {
         reussi: reussi,
       ),
     );
+    _majMedailles(m.titre, annoncer: true);
+    LaboSyncService().signalerChangementLocal();
   }
 
   Future<void> _lancerDictee(LeconRef r, ActiviteDictee activite) async {
@@ -1550,6 +1678,22 @@ class _HomeScreenState extends State<HomeScreen> {
         await prefs.remove(cle(ancienTitre));
       }
     }
+    final med = prefs.getString(cleMedaillesDictee(ancienTitre));
+    if (med != null) {
+      final fusion = MedaillesDictee.lire(med).fusion(
+        MedaillesDictee.lire(prefs.getString(cleMedaillesDictee(propre))),
+      );
+      await prefs.setString(cleMedaillesDictee(propre), fusion.ecrire());
+      await prefs.remove(cleMedaillesDictee(ancienTitre));
+    }
+    final jours = prefs.getStringList(cleChasseNiveau2Reussie(ancienTitre));
+    if (jours != null) {
+      await prefs.setStringList(cleChasseNiveau2Reussie(propre), {
+        ...jours,
+        ...?prefs.getStringList(cleChasseNiveau2Reussie(propre)),
+      }.toList()..sort());
+      await prefs.remove(cleChasseNiveau2Reussie(ancienTitre));
+    }
     final n2 = prefs.getBool(cleChasseNiveau2(ancienTitre));
     if (n2 != null) {
       if (n2) await prefs.setBool(cleChasseNiveau2(propre), true);
@@ -1771,6 +1915,9 @@ class _HomeScreenState extends State<HomeScreen> {
           onToutesDictee: () {
             if (dictee != null) _ouvrirHub(dictee);
           },
+          niveauDictee: dictee == null
+              ? NiveauBadge.verrouille
+              : _medaillesDe(dictee.lecon.titre).niveau,
           anglais: anglais,
           activiteAnglais: activiteAnglais,
           nbMotsAnglaisARevoir: anglais == null
@@ -1816,8 +1963,7 @@ class _HomeScreenState extends State<HomeScreen> {
           etoilesDe: _etoilesDe,
           maitriseDe: (r) => maitriseLecon(_memoire, r.lecon),
           nbARevoirDe: (r) => nbARevoirLecon(_memoire, r.lecon),
-          badgeDe: (r) =>
-              badgePourLecon(r, _etoilesDe(r.lecon.titre), memoire: _memoire),
+          badgeDe: _badgeLecon,
           onOuvrir: _ouvrirHub,
           onModifier: _modifierAvecCode,
           onAjouter: _ajouterLecon,
@@ -1846,11 +1992,7 @@ class _HomeScreenState extends State<HomeScreen> {
               for (final r in toutes) _etoilesDe(r.lecon.titre),
             ],
           ),
-          badgesLecons: galerieBadgesLecons(
-            toutes,
-            _etoilesDe,
-            memoire: _memoire,
-          ),
+          badgesLecons: [for (final r in toutes) _badgeLecon(r)],
         );
     }
   }

@@ -36,6 +36,9 @@ class AujourdhuiView extends StatelessWidget {
   final VoidCallback? onDictee;
   final VoidCallback? onToutesDictee;
 
+  /// Plus haute médaille de la dictée de la semaine (français).
+  final NiveauBadge niveauDictee;
+
   /// Évaluations imminentes (J-3 à J-0) et durée estimée du programme « Ce soir ».
   final List<EvaluationImminente> evaluationsUrgentes;
   final ValueChanged<EvaluationImminente>? onReviserEvaluation;
@@ -73,6 +76,7 @@ class AujourdhuiView extends StatelessWidget {
     this.nbMotsARevoir = 0,
     this.onDictee,
     this.onToutesDictee,
+    this.niveauDictee = NiveauBadge.verrouille,
     this.evaluationsUrgentes = const [],
     this.onReviserEvaluation,
     this.onOuvrirLeconEvaluation,
@@ -120,6 +124,7 @@ class AujourdhuiView extends StatelessWidget {
             nbARevoir: nbMotsARevoir,
             onCommencer: onDictee,
             onToutes: onToutesDictee,
+            niveauMedaille: niveauDictee,
           ),
           const SizedBox(height: 16),
         ],
@@ -505,6 +510,9 @@ class CarteDictee extends StatelessWidget {
   final VoidCallback? onCommencer;
   final VoidCallback? onToutes;
 
+  /// Médaille de la dictée (rien de montré tant qu'elle n'a pas de médaille).
+  final NiveauBadge niveauMedaille;
+
   const CarteDictee({
     super.key,
     required this.titre,
@@ -512,6 +520,7 @@ class CarteDictee extends StatelessWidget {
     required this.nbARevoir,
     required this.onCommencer,
     required this.onToutes,
+    this.niveauMedaille = NiveauBadge.verrouille,
   });
 
   @override
@@ -543,6 +552,16 @@ class CarteDictee extends StatelessWidget {
               color: LaboPalette.ink,
             ),
           ),
+          if (niveauMedaille != NiveauBadge.verrouille) ...[
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: PastilleMedaille(
+                key: const Key('medaille_dictee_accueil'),
+                niveau: niveauMedaille,
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           Text(
             'Aujourd\'hui : 📓 Dictée sur cahier'

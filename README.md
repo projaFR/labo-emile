@@ -1,10 +1,16 @@
-# 🔬 Labo d'Émile — version 2.0.38
+# 🔬 Labo d'Émile — version 2.0.40
 
 Application éducative Flutter (vraie appli Android `fr.thibaut.laboemile`, et PWA web) pour enfants, conçue pour apprendre en s'amusant grâce à un système de leçons injectées par l'IA.
 
 ---
 
 ## 📱 Fonctionnalités
+
+### Médailles des dictées, « Papa vérifie » et synchro (2.0.40)
+- **Médailles par dictée** (même système et même affichage que les tables) : 🥉 Bronze = les 3 étoiles ; 🥈 Argent = mots rouges retrouvés sur 2 jours différents ; 🥇 Or = dictée refaite avant l'évaluation avec moins de mots rouges (déclaratif) ; 💎 Diamant = chaque mot rouge réussi 3 fois. Une médaille n'est jamais perdue. Dictée sans mot rouge : Argent = chasse de niveau 2 réussie sur 2 jours, Diamant = sur 3 jours, Or = refaite avant l'évaluation, toujours sans mot rouge.
+- **« Papa vérifie »** (bouton discret en fin de séance, code parent) : le parent touche les mots du texte pour ajouter ou enlever des mots rouges ; aucune étoile n'est retirée.
+- **Anciennes étoiles de dictée** : au premier lancement, chaque dictée de français qui en avait devient une médaille Bronze « déjà faite » et ses étoiles repartent à zéro (une seule fois, sur tous les appareils ; l'anglais n'est pas touché).
+- **Synchro et sauvegarde** : mots rouges, réussites, niveau 2, médailles et marqueur de conversion voyagent dans `labo_progression/emile` (champ facultatif `dictees`, voir `CONTRAT_SYNC.md`) et dans la sauvegarde.
 
 ### Dictée sur cahier (2.0.38)
 - Plus de clavier dans la dictée de français : l'appli dicte, Émile écrit à la main sur son cahier. Étapes : mots difficiles (je regarde, je cache, j'écris, je vérifie), dictée par groupes de mots (texte jamais affiché ; Répéter, Plus lentement, Suivant), je me relis (3 questions), je me corrige (mots ratés en rouge, puis réécriture sur le cahier).
