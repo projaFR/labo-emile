@@ -378,6 +378,10 @@ class DicteeModel {
   /// 2.0.26). Vide : le lundi qui suit [ajoutee].
   final String dateBilan;
 
+  /// Précisions ajoutées par le parent, dites par la voix pendant la dictée
+  /// (facultatif, depuis 2.0.42) : phrase exacte -> « ils, au pluriel ».
+  final Map<String, String> precisions;
+
   const DicteeModel({
     this.regle = '',
     this.langue = 'fr',
@@ -385,12 +389,14 @@ class DicteeModel {
     this.phrases = const [],
     this.ajoutee = '',
     this.dateBilan = '',
+    this.precisions = const {},
   });
 
   DicteeModel copyWith({
     List<MotDictee>? mots,
     List<String>? phrases,
     String? dateBilan,
+    Map<String, String>? precisions,
   }) => DicteeModel(
     regle: regle,
     langue: langue,
@@ -398,6 +404,7 @@ class DicteeModel {
     phrases: phrases ?? this.phrases,
     ajoutee: ajoutee,
     dateBilan: dateBilan ?? this.dateBilan,
+    precisions: precisions ?? this.precisions,
   );
 
   Map<String, dynamic> toJson() => {
@@ -407,6 +414,7 @@ class DicteeModel {
     if (phrases.isNotEmpty) 'phrases': phrases,
     if (ajoutee.isNotEmpty) 'ajoutee': ajoutee,
     if (dateBilan.isNotEmpty) 'dateBilan': dateBilan,
+    if (precisions.isNotEmpty) 'precisions': precisions,
   };
 
   /// Lecture tolérante : ne lève jamais d'exception, pour qu'une entrée
@@ -429,6 +437,12 @@ class DicteeModel {
       ],
       ajoutee: _texte(json['ajoutee']),
       dateBilan: _texte(json['dateBilan']),
+      precisions: {
+        if (json['precisions'] case final Map p)
+          for (final e in p.entries)
+            if (_texte(e.key).isNotEmpty && _texte(e.value).isNotEmpty)
+              _texte(e.key): _texte(e.value),
+      },
     );
   }
 }

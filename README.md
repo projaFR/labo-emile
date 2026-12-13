@@ -1,10 +1,17 @@
-# 🔬 Labo d'Émile — version 2.0.41
+# 🔬 Labo d'Émile — version 2.0.42
 
 Application éducative Flutter (vraie appli Android `fr.thibaut.laboemile`, et PWA web) pour enfants, conçue pour apprendre en s'amusant grâce à un système de leçons injectées par l'IA.
 
 ---
 
 ## 📱 Fonctionnalités
+
+### Dictée : retouches après le premier essai (2.0.42)
+- **Groupes dictés selon le sens** (ponctuation, puis sujet, verbe, compléments ; 3 à 7 mots environ) et **ponctuation dite** (« virgule », « point »). Règles fixes dans `lib/logic/dictee_groupes.dart`.
+- **Précisions** : « ils, au pluriel » seulement quand ni la phrase ni la précédente ne permettent de le savoir ; le parent en ajoute ou en retire (« - ») sous chaque phrase dans « Modifier la leçon ».
+- **Correction par groupes** (« une incroyable cité ») : le groupe devient rouge et se recopie 2 fois.
+- **Texte en lignes** dans la correction, la chasse et « Papa vérifie ».
+- **Chasse** : genre (« un » pour « une »), pluriel des adjectifs et après « équipe de », x final, élisions.
 
 ### English test sur cahier (2.0.41)
 - Plus de clavier en anglais : Émile écrit les mots sur son cahier, **dans les 2 sens** (moitié vers l'anglais, moitié vers le français, au hasard), se corrige (mots ratés en rouge, puis réécrits), puis chasse les mots anglais mal écrits (fautes fabriquées sans IA : `lib/logic/anglais_fautes_logic.dart`).

@@ -22,7 +22,8 @@ library;
 import 'dart:math';
 
 import '../models/lesson_model.dart';
-import 'dictee_cahier_logic.dart' show motsDeLaPhrase, nettoyerMot;
+import 'dictee_cahier_logic.dart'
+    show adjectifsAvantLeNom, motsDeLaPhrase, nettoyerMot, occurrencesDans;
 import 'dictee_regle.dart' show categorieSelonRegle, noyauMot, sonsDeLaRegle;
 
 /// Nombre de fautes visé dans un texte de dictée.
@@ -44,6 +45,11 @@ const String tMuette = 'muette';
 const String tDouble = 'double';
 const String tAccent = 'accent';
 const String tInfinitif = 'infinitif';
+const String tGenre = 'genre';
+const String tFinalX = 'x';
+
+/// Les fautes les plus fréquentes dans ces dictées, visées en priorité.
+const Set<String> _typiques = {tPluriel, tGenre, tDouble, tFinalX};
 
 /// Une faute fabriquée.
 class Faute {
@@ -143,8 +149,62 @@ const Set<String> _sansSingulier = {
   'puis', 'pas', 'bras', 'repas', 'pays', 'bois', 'mois', 'vous', 'nous',
   'sous', 'chez', 'lors', 'ailleurs', 'parfois', 'autrefois', 'toutefois',
   'ainsi', 'jadis', 'assez', 'moins', 'lieux', 'les', 'des', 'ces', 'mes',
-  'tes', 'ses', 'nos', 'vos', 'leurs', 'lundis', 'mardis', //
+  'tes', 'ses', 'nos', 'vos', 'leurs', 'lundis', 'mardis', 'longtemps',
+  'dessus', 'dessous', 'dehors', 'dedans', 'volontiers', 'certes',
+  'désormais', 'néanmoins', 'aux', //
 };
+
+/// Après eux, « de » introduit sûrement un pluriel (« des équipes de maçons »).
+const Set<String> _collectifs = {
+  'équipe', 'équipes', 'groupe', 'groupes', 'foule', 'foules', 'bande',
+  'bandes', 'troupe', 'troupes', 'dizaine', 'dizaines', 'centaine',
+  'centaines', 'millier', 'milliers', //
+};
+
+/// Noms dont le genre est sûr sans que la terminaison le dise.
+const Set<String> _nomsFeminins = {
+  'terre', 'ville', 'maison', 'école', 'forêt', 'rivière', 'montagne',
+  'église', 'porte', 'fenêtre', 'table', 'chaise', 'voiture', 'fleur',
+  'histoire', 'culture', 'musique', 'justice', 'médecine', 'caravane',
+  'mosquée', 'façade', 'bibliothèque', 'rue', 'route', 'plage', 'image', //
+};
+const Set<String> _nomsMasculins = {
+  'désert', 'lieu', 'château', 'jardin', 'village', 'bateau', 'chemin',
+  'arbre', 'animal', 'bâtiment', 'passage', 'manuscrit', 'commerçant',
+  'maçon', 'pays', 'garçon', 'roi', 'palais', //
+};
+
+/// Noms en « -té » masculins (les autres en « -té » sont féminins).
+const Set<String> _teMasculins = {
+  'été', 'côté', 'comité', 'député', 'traité', 'pâté', 'comté', 'raté',
+  'invité', 'doigté', 'velouté', 'santé', //
+};
+
+/// Adjectifs au féminin et leur masculin : après un nom ou un déterminant
+/// féminin, le masculin est sûrement faux.
+const Map<String, String> _adjectifsFeminins = {
+  'grande': 'grand', 'petite': 'petit', 'jolie': 'joli', 'longue': 'long',
+  'mauvaise': 'mauvais', 'ancienne': 'ancien', 'nouvelle': 'nouveau',
+  'belle': 'beau', 'vieille': 'vieux', 'blanche': 'blanc', 'verte': 'vert',
+  'ronde': 'rond', 'haute': 'haut', 'lourde': 'lourd', 'première': 'premier',
+  'dernière': 'dernier', 'forte': 'fort', 'chaude': 'chaud',
+  'froide': 'froid', 'noire': 'noir', 'grise': 'gris', 'bleue': 'bleu',
+  'précieuse': 'précieux', 'heureuse': 'heureux', //
+};
+
+const Set<String> _detsFeminins = {'une', 'la', 'cette', 'ma', 'ta', 'sa'};
+
+/// « f », « m » ou null quand le genre du nom n'est pas sûr.
+String? _genre(String nom) {
+  if (_nomsFeminins.contains(nom)) return 'f';
+  if (_nomsMasculins.contains(nom)) return 'm';
+  if (nom.length < 4) return null;
+  if (nom.endsWith('tion') || nom.endsWith('sion')) return 'f';
+  if (nom.endsWith('té')) return _teMasculins.contains(nom) ? 'm' : 'f';
+  if (nom.endsWith('ette') && nom != 'squelette') return 'f';
+  if (nom.endsWith('ment') && nom != 'jument') return 'm';
+  return null;
+}
 
 /// Verbes en « -ent » qui peuvent être au singulier (« il ressent »).
 const Set<String> _entSingulier = {
@@ -192,11 +252,25 @@ class _Jeton {
   const _Jeton(this.prefixe, this.mot, this.suffixe);
 }
 
+final RegExp _elision = RegExp(
+  r"^(?:qu|[ldjnsmtc])['’](?=\p{L})",
+  caseSensitive: false,
+  unicode: true,
+);
+
+/// L'élision (« l' ») reste avec le préfixe : la faute porte sur le mot.
 _Jeton _decouper(String t) {
-  final c = nettoyerMot(t);
+  var c = nettoyerMot(t);
   if (c.isEmpty) return _Jeton(t, '', '');
   final d = t.indexOf(c);
-  return _Jeton(t.substring(0, d), c, t.substring(d + c.length));
+  final suffixe = t.substring(d + c.length);
+  var prefixe = t.substring(0, d);
+  final e = _elision.firstMatch(c);
+  if (e != null) {
+    prefixe += e.group(0)!;
+    c = c.substring(e.end);
+  }
+  return _Jeton(prefixe, c, suffixe);
 }
 
 final RegExp _lettres = RegExp(r'^\p{L}+$', unicode: true);
@@ -400,6 +474,8 @@ List<_Cand> _candidatsPhrase(int p, List<_Jeton> js) {
     final prev2 = prev(2);
     final suivant = next();
     final suivantMaj = i + 1 < js.length && _majuscule(js[i + 1].mot);
+    final elision = j.prefixe.toLowerCase();
+    final apresElision = elision.endsWith("l'") || elision.endsWith('l’');
 
     // Homophones : liste fermée, permis aussi en début de phrase.
     final h = _homophone(lw, prev1, prev2, suivant, suivantMaj);
@@ -414,6 +490,73 @@ List<_Cand> _candidatsPhrase(int p, List<_Jeton> js) {
         !'aiouy'.contains(lw[lw.length - 2]) &&
         !_sansSingulier.contains(lw)) {
       ajouter(tPluriel, lw.substring(0, lw.length - 1), const []);
+    }
+
+    // Pluriel en s oublié sur l'adjectif qui suit un nom pluriel
+    // (« des manuscrits anciens »).
+    if (_pluDets.contains(prev2) &&
+        _nomPluriel(prev1, prev2) &&
+        !_sansSingulier.contains(prev1) &&
+        lw.length >= 4 &&
+        lw.endsWith('s') &&
+        !lw.endsWith('ss') &&
+        !lw.endsWith('ons') &&
+        !'aiouy'.contains(lw[lw.length - 2]) &&
+        !_sansSingulier.contains(lw)) {
+      ajouter(tPluriel, lw.substring(0, lw.length - 1), const []);
+    }
+
+    // « des équipes de maçons » : le s après « de ».
+    if ((prev1 == 'de' || elision.startsWith('d')) &&
+        lw.length >= 4 &&
+        lw.endsWith('s') &&
+        !lw.endsWith('ss') &&
+        !_sansSingulier.contains(lw) &&
+        _collectifs.contains(elision.startsWith('d') ? prev1 : prev2)) {
+      ajouter(tPluriel, lw.substring(0, lw.length - 1), const []);
+    }
+
+    // Le x final (« précieux », « des bateaux ») écrit s.
+    if (lw.endsWith('x') &&
+        ((lw.length >= 5 && lw.endsWith('eux')) ||
+            (lw.length >= 4 &&
+                _pluDets.contains(prev1) &&
+                (lw.endsWith('eux') ||
+                    lw.endsWith('aux') ||
+                    lw.endsWith('oux'))))) {
+      final radical = lw.substring(0, lw.length - 1);
+      ajouter(tFinalX, '${radical}s', [radical]);
+    }
+
+    // Genre du déterminant : « un incroyable cité ».
+    if (lw == 'une' || lw == 'un') {
+      var k = i;
+      while (k + 1 < js.length && js[k].suffixe.isEmpty) {
+        k++;
+        lus.add(k);
+        if (!adjectifsAvantLeNom.contains(js[k].mot.toLowerCase())) break;
+      }
+      if (k > i && _genre(js[k].mot.toLowerCase()) == (lw == 'une' ? 'f' : 'm')) {
+        ajouter(tGenre, lw == 'une' ? 'un' : 'une', const []);
+      }
+    }
+
+    // Genre de l'adjectif : « une petit fille », « la ville ancien ».
+    final masculin = _adjectifsFeminins[lw];
+    if (masculin != null &&
+        !const {'mère', 'tante', 'rue', 'chose', 'soif', 'faim'}.contains(
+          suivant,
+        ) &&
+        (_detsFeminins.contains(prev1) ||
+            (_detsFeminins.contains(prev2) && _genre(prev1) == 'f'))) {
+      ajouter(tGenre, masculin, const []);
+    }
+
+    // Le e final des noms en -omie, -ogie, -phie, -erie.
+    if (lw.length >= 6 &&
+        RegExp(r'(?:omie|ogie|phie|erie)$').hasMatch(lw) &&
+        (apresElision || const {'la', 'une'}.contains(prev1))) {
+      ajouter(tMuette, lw.substring(0, lw.length - 1), const []);
     }
 
     // Verbe : -ent oublié (sujet pluriel sûr).
@@ -457,7 +600,11 @@ List<_Cand> _candidatsPhrase(int p, List<_Jeton> js) {
     // Consonne double simplifiée (jamais en fin de mot : belle, bonne...).
     if (lw.length >= 5) {
       for (var k = 1; k + 2 <= lw.length; k++) {
-        if (lw[k] == lw[k + 1] && 'lnmstrpf'.contains(lw[k])) {
+        if (lw[k] == lw[k + 1] &&
+            ('lnmstrpf'.contains(lw[k]) ||
+                (lw[k] == 'c' &&
+                    k + 2 < lw.length &&
+                    !'eiéè'.contains(lw[k + 2])))) {
           final suite = lw.substring(k + 2);
           final simple = lw.substring(0, k) + lw.substring(k + 1);
           if (!_suitesRefusees.contains(suite) &&
@@ -522,7 +669,8 @@ Set<String> motsCles(Iterable<String> entrees) {
 Set<String> typesDeLaRegle(String regle) {
   final r = regle.toLowerCase();
   final res = <String>{};
-  if (r.contains('pluriel')) res.add(tPluriel);
+  if (r.contains('pluriel')) res.addAll({tPluriel, tFinalX});
+  if (r.contains('féminin') || r.contains('genre')) res.add(tGenre);
   if (RegExp(r'verbe|conjug|accord|-ent|ils|elles').hasMatch(r)) {
     res.addAll({tVerbe, tInfinitif});
   }
@@ -580,15 +728,26 @@ TexteAvecFautes fabriquerFautes(
   final regleMots = motsCles(motsRegle);
   final regleTypes = typesDeLaRegle(regle);
   final seul = seulementMot?.toLowerCase();
+  // Les places des mots et groupes rouges, et celles du mot demandé.
+  Set<(int, int)> places(Iterable<String> entrees) => {
+    for (final r in entrees)
+      for (final o in occurrencesDans(phrases, r))
+        for (final m in o.$2) (o.$1, m),
+  };
+  final placesRouges = places(rouges);
+  final placesSeules = seul == null ? null : places([seul]);
 
   final cands = <_Cand>[
     for (var p = 0; p < jetons.length; p++)
       for (final c in _candidatsPhrase(p, jetons[p]))
-        if (seul == null || c.lw == seul) c,
+        if (placesSeules == null || placesSeules.contains((p, c.mot))) c,
   ];
   for (final c in cands) {
     var s = rng.nextDouble() * 9;
-    if (rouge.contains(c.lw)) s += 100;
+    if (rouge.contains(c.lw) || placesRouges.contains((c.phrase, c.mot))) {
+      s += 100;
+    }
+    if (_typiques.contains(c.type)) s += 15;
     if (diff.contains(c.lw)) s += 60;
     if (regleMots.contains(c.lw)) s += 30;
     if (regleTypes.contains(c.type)) s += 20;
@@ -667,8 +826,7 @@ TexteAvecFautes? miniChasse(
   final cible = motRouge.toLowerCase();
   final contenant = [
     for (final p in phrases)
-      if (motsDeLaPhrase(p).any((m) => nettoyerMot(m).toLowerCase() == cible))
-        p,
+      if (occurrencesDans([p], cible).isNotEmpty) p,
   ];
   if (contenant.isEmpty) return null;
   final rng = Random(seed);

@@ -39,7 +39,7 @@ String identifiantLeconSync(String matiere, String titre) {
 
 /// Version d'écriture des documents `labo_lecons`. Un document sans ce champ a
 /// été écrit par une appli 2.0.19 ou plus ancienne ; `2` : 2.0.20 à 2.0.25.
-const int kSchemaLeconSync = 3;
+const int kSchemaLeconSync = 4;
 
 /// Remet dans la dictée [distante], écrite par une appli 2.0.25 ou plus
 /// ancienne, les champs que cette appli ne connaît pas : la date du bilan (même
@@ -65,6 +65,13 @@ LessonModel reprendreChampsDictee(LessonModel locale, LessonModel distante) {
       dateBilan: b.dateBilan.isEmpty && a.ajoutee == b.ajoutee
           ? a.dateBilan
           : b.dateBilan,
+      // Précisions (2.0.42) : remises pour les phrases restées identiques.
+      precisions: b.precisions.isNotEmpty
+          ? b.precisions
+          : {
+              for (final e in a.precisions.entries)
+                if (b.phrases.contains(e.key)) e.key: e.value,
+            },
       mots: [
         for (final m in b.mots)
           (m.phrasesNoms.isEmpty && noms.containsKey(m.mot)) ||
@@ -106,6 +113,9 @@ class LeconSyncDistante {
   /// ancienne, qui efface la date du bilan et les phrases à sujet nom.
   final bool avantCalendrier;
 
+  /// Document écrit avant la 2.0.42 : il ne porte pas les précisions.
+  final bool avantPrecisions;
+
   const LeconSyncDistante({
     required this.id,
     required this.matiere,
@@ -114,6 +124,7 @@ class LeconSyncDistante {
     this.supprimee = false,
     this.ancienFormat = false,
     this.avantCalendrier = false,
+    this.avantPrecisions = false,
   });
 
   Map<String, Object?> toFirestoreFields() => {
@@ -171,6 +182,7 @@ class LeconSyncDistante {
         supprimee: false,
         ancienFormat: ancienFormat,
         avantCalendrier: schema is! int || schema < 3,
+        avantPrecisions: schema is! int || schema < 4,
       );
     } catch (_) {
       return null;
@@ -314,9 +326,9 @@ ResultatFusionLecons fusionnerLecons({
       }
     }
 
-    // Dictée réécrite par une appli 2.0.25 ou plus ancienne, qui gagne : ses
-    // changements sont gardés, les champs qu'elle ignore sont remis.
-    if (d.avantCalendrier &&
+    // Dictée réécrite par une appli plus ancienne (avant 2.0.42), qui gagne :
+    // ses changements sont gardés, les champs qu'elle ignore sont remis.
+    if (d.avantPrecisions &&
         loc != null &&
         !(modifLoc != null && modifLoc.compareTo(d.modifieLe) > 0)) {
       final reprise = reprendreChampsDictee(loc.lecon, leconDist);

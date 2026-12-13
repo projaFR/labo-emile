@@ -52,16 +52,13 @@ void _jusquALaCorrection(SeanceCahier s) {
 }
 
 void main() {
-  // 1. Groupes de mots : au plus 4 mots, coupés après une virgule, aucun vide.
+  // 1. Groupes dictés : selon le sens, coupés à la ponctuation (cas détaillés
+  // dans verif_dictee_tombouctou.dart).
   final g = groupesDeMots(_phrases[1]);
   assert(g.join(' ') == _phrases[1]);
-  assert(g.every((x) => x.split(' ').length <= 4), '$g');
+  assert(g.every((x) => x.split(' ').length <= 7), '$g');
   assert(g.any((x) => x.endsWith(',')), 'coupe à la virgule : $g');
   assert(groupesDeMots('Bonjour.').length == 1);
-  assert(
-    !groupesDeMots('Un deux trois quatre cinq.').any((x) => x == 'cinq.'),
-    'pas de dernier groupe d\'un seul mot',
-  );
   assert(groupesDeMots('   ').isEmpty);
 
   // 2. Mots difficiles : les moins sûrs d'abord, au plus 8.
@@ -101,29 +98,29 @@ void main() {
   }
   assert(s.etape == EtapeCahier.correction);
 
-  // 4. Correction : « les » touché deux fois (phrases 1 et 2), « ruines » aussi
-  // touché puis retouché (donc enlevé). Mots rouges sans doublon.
-  s.basculerMot(1); // gens
-  s.basculerMot(3); // les
-  s.basculerMot(4); // ruines.
-  s.basculerMot(4); // retouché : plus rouge
-  assert(s.estRouge(0, 1) && s.estRouge(0, 3) && !s.estRouge(0, 4));
+  // 4. Correction par groupes : toucher un mot met son groupe en rouge ; le
+  // retoucher l'enlève. Rouges sans doublon.
+  s.basculerMot(1); // Les gens
+  s.basculerMot(3); // les ruines
+  s.basculerMot(4); // retouché : le groupe n'est plus rouge
+  assert(s.estRouge(0, 0) && s.estRouge(0, 1));
+  assert(!s.estRouge(0, 3) && !s.estRouge(0, 4));
   s.phraseCorrectionSuivante();
   assert(s.etape == EtapeCahier.correction && s.phraseCorrection == 1);
-  s.basculerMot(1); // les
-  s.basculerMot(2); // jardins
-  s.basculerMot(5); // couleurs
+  s.basculerMot(2); // Tous les jardins
+  s.basculerMot(5); // des couleurs
   s.basculerMot(6); // éclatantes, : ponctuation retirée
   s.phraseCorrectionSuivante();
   s.phraseCorrectionSuivante(); // phrase 3, rien de raté
   assert(s.etape == EtapeCahier.aReecrire);
   assert(!s.etoile2, 'pas d\'étoile 2 avant la réécriture');
   assert(
-    s.rouges.join('|') == 'gens|les|jardins|couleurs|éclatantes',
+    s.rouges.join('|') ==
+        'Les gens|Tous les jardins|des couleurs|éclatantes',
     s.rouges.join('|'),
   );
-  assert(s.aReecrire.length == 5);
-  for (var i = 0; i < 5; i++) {
+  assert(s.aReecrire.length == 4);
+  for (var i = 0; i < 4; i++) {
     assert(!s.etoile2);
     s.motReecrit();
   }
@@ -141,14 +138,13 @@ void main() {
   final beaucoup = _seance();
   _jusquALaCorrection(beaucoup);
   for (var p = 0; p < beaucoup.phrases.length; p++) {
-    final n = motsDeLaPhrase(beaucoup.phraseACorriger).length;
-    for (var i = 0; i < n; i++) {
-      beaucoup.basculerMot(i);
+    for (final g in groupesDeCorrection(beaucoup.phraseACorriger)) {
+      beaucoup.basculerMot(g.first);
     }
     beaucoup.phraseCorrectionSuivante();
   }
   assert(
-    beaucoup.etape == EtapeCahier.aReecrire && beaucoup.rouges.length > 10,
+    beaucoup.etape == EtapeCahier.aReecrire && beaucoup.rouges.length > 5,
   );
   while (beaucoup.etape == EtapeCahier.aReecrire) {
     beaucoup.motReecrit();

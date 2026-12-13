@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import '../logic/dictee_groupes.dart' show precisionAuto;
 import '../logic/dictee_logic.dart';
 import '../logic/edition_logic.dart';
 import '../logic/lecon_json_logic.dart';
@@ -207,6 +208,17 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
   late final List<TextEditingController> _phrases = [
     for (final p in _depart.phrases) TextEditingController(text: p),
   ];
+
+  /// La précision de chaque phrase (créée à la première demande).
+  final Map<TextEditingController, TextEditingController> _precisions = {};
+
+  TextEditingController _precision(TextEditingController phrase) =>
+      _precisions.putIfAbsent(
+        phrase,
+        () => TextEditingController(
+          text: _depart.precisions[phrase.text.trim()] ?? '',
+        ),
+      );
   late final _matiere = TextEditingController(text: widget.initiale.matiere);
   late final _niveau = TextEditingController(
     text: widget.initiale.lecon.niveau,
@@ -290,6 +302,11 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
       for (final c in _phrases)
         if (c.text.trim().isNotEmpty) c.text.trim(),
     ],
+    precisions: {
+      for (final c in _phrases)
+        if (c.text.trim().isNotEmpty && _precision(c).text.trim().isNotEmpty)
+          c.text.trim(): _precision(c).text.trim(),
+    },
     ajoutee: _ajoutee,
     // Modification sans rien choisir : le champ reste absent.
     dateBilan: _dateBilan.isEmpty && !widget.complet
@@ -305,6 +322,7 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
     _signatureClassement(),
     '|',
     for (final c in _phrases) c.text,
+    for (final c in _phrases) _precision(c).text,
   ].join('\u0001');
 
   @override
@@ -411,6 +429,7 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
       _niveau,
       _succes,
       ..._phrases,
+      ..._precisions.values,
     ]) {
       c.dispose();
     }
@@ -512,6 +531,32 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
       ),
     );
     if (ok == true && mounted) Navigator.pop(context);
+  }
+
+  /// « Précision » dite par la voix après la phrase, quand rien ne permet de
+  /// la deviner. Vide : l'appli met d'elle-même « ils, au pluriel » dans les
+  /// cas sûrs (montré sous le champ).
+  List<Widget> _champPrecision(int i) {
+    final auto = precisionAuto(
+      _phrases[i].text,
+      precedente: i > 0 ? _phrases[i - 1].text : '',
+    );
+    return [
+      _champ(
+        _precision(_phrases[i]),
+        'Précision dite par la voix (facultatif, ex : « ils, au pluriel »)',
+        key: Key('precision_$i'),
+      ),
+      if (auto.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Text(
+            'La voix ajoute d\'elle-même : « $auto » (écris « - » pour ne '
+            'rien dire).',
+            style: const TextStyle(fontSize: 12, color: LaboPalette.muted),
+          ),
+        ),
+    ];
   }
 
   Widget _champ(
@@ -922,10 +967,16 @@ class _DicteeEditionViewState extends State<DicteeEditionView> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(
-                            child: _champ(
-                              _phrases[i],
-                              'Phrase ${i + 1}',
-                              lignes: 3,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _champ(
+                                  _phrases[i],
+                                  'Phrase ${i + 1}',
+                                  lignes: 3,
+                                ),
+                                if (_langue != 'en') ..._champPrecision(i),
+                              ],
                             ),
                           ),
                           IconButton(

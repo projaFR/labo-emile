@@ -1048,15 +1048,13 @@ class _HomeScreenState extends State<HomeScreen> {
     if (c.niveau == 2 && c.reussie) {
       await noterNiveau2Reussi(prefs, titre, jourLocal(widget.horloge()));
     }
-    final voulus = {for (final m in rouges) m.toLowerCase()};
     final cle = cleReussitesRouges(titre);
     var json = prefs.getString(cle);
     var change = false;
-    for (final (f, ok) in c.resultatsParFaute) {
-      if (!voulus.contains(f.correct.toLowerCase())) continue;
+    for (final (mot, ok) in resultatsRouges(c, rouges)) {
       json = ajouterEssaiMotRouge(
         json,
-        f.correct,
+        mot,
         jourLocal(widget.horloge()),
         reussi: ok,
       );

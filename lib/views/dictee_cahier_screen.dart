@@ -16,6 +16,7 @@ import '../services/voix.dart';
 import '../services/voix_base.dart';
 import '../theme.dart';
 import '../widgets/medailles_dictee.dart';
+import '../widgets/puce_mot.dart';
 import 'chasse_fautes_screen.dart';
 import 'papa_verifie_screen.dart';
 import 'pin_gate.dart';
@@ -102,6 +103,7 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
       : SeanceCahier(
           motsPieges: widget.motsPieges,
           phrases: phrasesDeLaDictee(widget.dictee),
+          precisionsParent: widget.dictee.precisions,
         );
 
   /// Anglais : la voix française (celle de la dictée reste [_etatVoix]).
@@ -198,7 +200,7 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
       widget.onEtoile(0);
     }
     if (_s.etape == EtapeCahier.dictee) {
-      _dire(_s.groupeCourant);
+      _dire(_s.groupeDit);
     } else {
       unawaited(widget.voix.arreter());
     }
@@ -516,7 +518,7 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
         if (_texteEcoute)
           _gros('cahier_commencer_dictee', '✏️ Je commence à écrire', () {
             _maj(() => _dicteeEnCours = true);
-            _dire(_s.groupeCourant);
+            _dire(_s.groupeDit);
           }),
       ];
     }
@@ -533,13 +535,13 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
       _gros(
         'cahier_repeter',
         '🔁 Répéter',
-        () => _dire(_s.groupeCourant),
+        () => _dire(_s.groupeDit),
         clair: true,
       ),
       _gros(
         'cahier_lent',
         '🐢 Plus lentement',
-        () => _dire(_s.groupeCourant, lent: true),
+        () => _dire(_s.groupeDit, lent: true),
         clair: true,
       ),
       _gros('cahier_suivant', '➡️ Suivant', _suivantDictee),
@@ -781,9 +783,17 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
         ),
         child: Wrap(
           alignment: WrapAlignment.center,
-          spacing: 8,
           runSpacing: 10,
-          children: [for (final (i, m) in morceaux.indexed) _puce(i, m)],
+          children: [
+            for (final groupe in _s.grouper(_s.phraseACorriger))
+              for (final i in groupe)
+                _puce(
+                  i,
+                  morceaux[i],
+                  debut: i == groupe.first,
+                  fin: i == groupe.last,
+                ),
+          ],
         ),
       ),
       _gros(
@@ -794,36 +804,32 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
     ];
   }
 
-  Widget _puce(int i, String morceau) {
+  Widget _puce(
+    int i,
+    String morceau, {
+    required bool debut,
+    required bool fin,
+  }) {
     final touchable = nettoyerMot(morceau).isNotEmpty;
     final rouge = _s.estRouge(_s.phraseCorrection, i);
-    return InkWell(
+    return PuceMot(
       key: Key('cahier_puce_$i'),
-      borderRadius: BorderRadius.circular(14),
       onTap: touchable
           ? () {
               _s.basculerMot(i);
               _maj(() {});
             }
           : null,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 52, minWidth: 40),
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: rouge ? const Color(0xFFFFCDD2) : Colors.transparent,
-          borderRadius: BorderRadius.circular(14),
-          border: rouge
-              ? Border.all(color: Colors.red.shade700, width: 2)
-              : null,
-        ),
-        child: Text(
-          morceau,
-          style: TextStyle(
-            fontSize: 28,
-            fontWeight: FontWeight.w700,
-            color: rouge ? Colors.red.shade800 : LaboPalette.ink,
-          ),
+      fond: rouge ? const Color(0xFFFFCDD2) : null,
+      // Les mots d'un même groupe rouge se touchent.
+      debut: debut,
+      fin: fin,
+      child: Text(
+        morceau,
+        style: TextStyle(
+          fontSize: 26,
+          fontWeight: FontWeight.w700,
+          color: rouge ? Colors.red.shade800 : LaboPalette.ink,
         ),
       ),
     );
@@ -831,9 +837,14 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
 
   List<Widget> _etapeReecrire() {
     final mot = _s.motAReecrire;
+    final groupe = mot.contains(' ');
+    final quoi = groupe ? 'groupe' : 'mot';
     return [
-      _progression('Mot ${_s.indexReecrire + 1} sur ${_s.aReecrire.length}'),
-      _consigne('Réécris ce mot une fois sur ton cahier, sans faute.'),
+      _progression(
+        '${groupe ? 'Groupe' : 'Mot'} ${_s.indexReecrire + 1} sur '
+        '${_s.aReecrire.length}',
+      ),
+      _consigne('Recopie ce $quoi 2 fois sur ton cahier, sans faute.'),
       _grosMot(mot, couleur: Colors.red.shade800),
       if (_voixUtilisable)
         _gros(
@@ -842,7 +853,7 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
           () => _dire(mot),
           clair: true,
         ),
-      _gros('cahier_reecrit', 'C\'est écrit ✓', () {
+      _gros('cahier_reecrit', 'C\'est écrit 2 fois ✓', () {
         _s.motReecrit();
         if (_s.correctionFaite) _etoileCorrection();
         _maj(() {});
@@ -867,6 +878,7 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
           phrases: _s.phrases,
           rouges: _rougesPapa ?? _s.rouges,
           decouper: _s.decouper,
+          grouper: _s.grouper,
         ),
       ),
     );
@@ -941,7 +953,7 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
         const SizedBox(height: 10),
         Text(
           'Papa a vérifié : ${_rougesPapa!.length} mot'
-          '${_rougesPapa!.length > 1 ? 's' : ''} rouge'
+          '${_rougesPapa!.length > 1 ? 's ou groupes' : ''} rouge'
           '${_rougesPapa!.length > 1 ? 's' : ''}.',
           key: const Key('papa_a_verifie'),
           textAlign: TextAlign.center,

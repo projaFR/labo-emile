@@ -17,6 +17,9 @@ library;
 import 'dart:convert';
 
 import '../models/lesson_model.dart';
+import 'dictee_groupes.dart';
+
+export 'dictee_groupes.dart';
 
 /// Les 3 questions de l'étape « je me relis ».
 const List<String> kQuestionsRelecture = [
@@ -39,32 +42,6 @@ List<String> phrasesDeLaDictee(DicteeModel d) {
     for (final m in d.mots)
       if (m.contexte.trim().isNotEmpty) m.contexte.trim(),
   ];
-}
-
-/// La phrase découpée en groupes de mots à dicter (au plus [taille] mots, on
-/// coupe aussi après une virgule). Aucun groupe vide.
-List<String> groupesDeMots(String phrase, {int taille = 4}) {
-  final mots = phrase.trim().split(RegExp(r'\s+')).where((m) => m.isNotEmpty);
-  final propositions = <List<String>>[];
-  var courante = <String>[];
-  for (final m in mots) {
-    courante.add(m);
-    if (RegExp(r'[,;:]$').hasMatch(m)) {
-      propositions.add(courante);
-      courante = [];
-    }
-  }
-  if (courante.isNotEmpty) propositions.add(courante);
-  final groupes = <String>[];
-  for (final p in propositions) {
-    // Morceaux de taille égale plutôt qu'un dernier groupe d'un seul mot.
-    final n = (p.length / taille).ceil();
-    final t = (p.length / n).ceil();
-    for (var i = 0; i < p.length; i += t) {
-      groupes.add(p.sublist(i, i + t > p.length ? p.length : i + t).join(' '));
-    }
-  }
-  return groupes;
 }
 
 /// Les mots d'une phrase, tels qu'ils seront touchés à la correction.
@@ -120,11 +97,20 @@ class SeanceCahier {
   /// Découpage d'une phrase en morceaux touchables à la correction.
   final List<String> Function(String phrase) decouper;
 
+  /// Les groupes de morceaux qui deviennent rouges ensemble.
+  final List<List<int>> Function(String phrase) grouper;
+
+  /// Précision dite par la voix pour chaque phrase (souvent vide).
+  final List<String> precisions;
+
   SeanceCahier({
     required this.motsPieges,
     required this.phrases,
     this.decouper = motsDeLaPhrase,
+    this.grouper = groupesDeCorrection,
+    Map<String, String> precisionsParent = const {},
   }) : groupes = [for (final p in phrases) groupesDeMots(p)],
+      precisions = precisionsDesPhrases(phrases, precisionsParent),
       _marques = [for (final _ in phrases) <int>{}],
       etape = motsPieges.isNotEmpty
           ? EtapeCahier.mots
@@ -147,6 +133,15 @@ class SeanceCahier {
 
   // ── Étape 2 ──────────────────────────────────────────────────────────────
   String get groupeCourant => groupes[phrase][groupe];
+
+  /// Ce que la voix dit pour le groupe courant : ponctuation nommée et, au bon
+  /// groupe, la précision de la phrase.
+  String get groupeDit {
+    final p = precisions[phrase];
+    final ici =
+        p.isNotEmpty && groupe == groupeDeLaPrecision(groupes[phrase], p);
+    return texteDicte(groupeCourant, precision: ici ? p : '');
+  }
 
   /// « Suivant » : le groupe suivant, la phrase suivante, puis la relecture.
   void dicterSuivant() {
@@ -178,7 +173,8 @@ class SeanceCahier {
   bool estRouge(int phraseIndex, int mot) =>
       _marques[phraseIndex].contains(mot);
 
-  /// Émile touche un mot raté (le rouge s'enlève en touchant de nouveau).
+  /// Émile touche un mot raté : tout son groupe devient rouge (le rouge
+  /// s'enlève en touchant de nouveau).
   void basculerMot(int mot) {
     if (etape != EtapeCahier.correction) return;
     final morceaux = decouper(phraseACorriger);
@@ -187,19 +183,33 @@ class SeanceCahier {
         nettoyerMot(morceaux[mot]).isEmpty) {
       return;
     }
-    if (!_marques[phraseCorrection].remove(mot)) {
-      _marques[phraseCorrection].add(mot);
+    final groupe = grouper(phraseACorriger).firstWhere(
+      (g) => g.contains(mot),
+      orElse: () => [mot],
+    );
+    final marques = _marques[phraseCorrection];
+    if (marques.contains(mot)) {
+      marques.removeAll(groupe);
+    } else {
+      marques.addAll([
+        for (final i in groupe)
+          if (nettoyerMot(morceaux[i]).isNotEmpty) i,
+      ]);
     }
   }
 
-  /// Mots rouges de toute la séance, sans doublon, dans l'ordre du texte.
+  /// Mots et groupes rouges de toute la séance, sans doublon, dans l'ordre du
+  /// texte.
   List<String> get rouges {
     final vus = <String>{};
     final res = <String>[];
     for (var p = 0; p < phrases.length; p++) {
       final morceaux = decouper(phrases[p]);
-      for (final i in _marques[p].toList()..sort()) {
-        final m = nettoyerMot(morceaux[i]);
+      for (final g in grouper(phrases[p])) {
+        final m = [
+          for (final i in g)
+            if (_marques[p].contains(i)) nettoyerMot(morceaux[i]),
+        ].join(' ');
         if (m.isNotEmpty && vus.add(m.toLowerCase())) res.add(m);
       }
     }
@@ -386,23 +396,41 @@ String remplacerRougesDerniereSeance(
   ]);
 }
 
-/// Les mots rouges du texte d'après les mots choisis (en minuscules), sans
-/// doublon et dans l'ordre du texte, avec leur écriture du texte.
-List<String> rougesDuTexte(
+/// « Papa vérifie » : le parent touche le morceau [mot] de la phrase
+/// [phrase]. S'il est déjà rouge (mot seul d'avant ou groupe), le rouge
+/// s'enlève ; sinon tout son groupe devient rouge.
+List<String> basculerRouge(
   List<String> phrases,
-  Set<String> choisis, {
+  List<String> rouges,
+  int phrase,
+  int mot, {
   List<String> Function(String phrase) decouper = motsDeLaPhrase,
+  List<List<int>> Function(String phrase) grouper = groupesDeCorrection,
 }) {
-  final vus = <String>{};
-  final res = <String>[];
-  for (final p in phrases) {
-    for (final morceau in decouper(p)) {
-      final m = nettoyerMot(morceau);
-      final cle = m.toLowerCase();
-      if (m.isNotEmpty && choisis.contains(cle) && vus.add(cle)) res.add(m);
-    }
+  final couvrent = {
+    for (final r in rouges)
+      if (occurrencesDans(
+        phrases,
+        r,
+        decouper: decouper,
+      ).any((o) => o.$1 == phrase && o.$2.contains(mot)))
+        r,
+  };
+  if (couvrent.isNotEmpty) {
+    return [
+      for (final r in rouges)
+        if (!couvrent.contains(r)) r,
+    ];
   }
-  return res;
+  final morceaux = decouper(phrases[phrase]);
+  final groupe = grouper(
+    phrases[phrase],
+  ).firstWhere((g) => g.contains(mot), orElse: () => [mot]);
+  final texte = [
+    for (final i in groupe)
+      if (nettoyerMot(morceaux[i]).isNotEmpty) nettoyerMot(morceaux[i]),
+  ].join(' ');
+  return texte.isEmpty ? rouges : [...rouges, texte];
 }
 
 /// Mots rouges de la dernière séance (ceux à retravailler).

@@ -157,8 +157,9 @@ void main() {
   }
   sans.correctionTerminee();
   ok(sans.etoile2 && sans.rouges.isEmpty, 'sans mot rouge : étoile 2 aussi');
-  ok(rougesDuTexte(s.phrases, {'ice cream'}, decouper: s.decouper).single ==
-          'ice cream',
+  ok(basculerRouge(s.phrases, const [], s.phrases.indexOf('ice cream'), 0,
+              decouper: s.decouper, grouper: s.grouper)
+          .single == 'ice cream',
       'Papa vérifie : entrée entière');
 
   // ── 5. Conversion des anciennes étoiles d'anglais ────────────────────────

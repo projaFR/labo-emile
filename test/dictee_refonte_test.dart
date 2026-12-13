@@ -483,7 +483,7 @@ void main() {
         lecon: lecon,
         modifieLe: '2026-11-24T10:00:00.000Z',
       ).toFirestoreFields();
-      expect(envoi['schema'], 3);
+      expect(envoi['schema'], 4);
       final relu = LeconSyncDistante.tryFromFirestoreFields(id, envoi)!;
       expect(relu.avantCalendrier, isFalse);
       expect(enc(relu.lecon!), enc(lecon));

@@ -69,7 +69,11 @@ void main() {
         nbFautes++;
         parType[f.type] = (parType[f.type] ?? 0) + 1;
         final orig = t.originaux[f.phrase][f.mot];
-        final coeur = nettoyerMot(orig);
+        // « l’école » : la faute porte sur le mot, l'élision reste devant.
+        final coeur = nettoyerMot(orig).replaceFirst(
+          RegExp(r"^(?:qu|[ldjnsmtc])['’]", caseSensitive: false),
+          '',
+        );
         // La bonne orthographe est le mot d'origine.
         assert(f.correct == coeur, '${f.correct} != $coeur');
         assert(f.fautif.toLowerCase() != f.correct.toLowerCase());

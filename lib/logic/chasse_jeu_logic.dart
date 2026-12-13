@@ -8,7 +8,7 @@ library;
 import 'dart:convert';
 
 import 'chasse_fautes_logic.dart';
-import 'dictee_cahier_logic.dart' show SeanceRouges;
+import 'dictee_cahier_logic.dart' show SeanceRouges, occurrencesDans;
 
 /// Ce qui se passe quand Émile touche un mot.
 enum Touche {
@@ -112,6 +112,24 @@ class ChasseFautes {
     for (final f in texte.fautes)
       (f, _corrigees.contains(f) && (_mauvaisParFaute[f] ?? 0) == 0),
   ];
+}
+
+/// Les mots et groupes rouges touchés par une faute de la chasse, avec leur
+/// résultat : réussi si toutes leurs fautes sont corrigées du premier coup.
+List<(String, bool)> resultatsRouges(ChasseFautes c, List<String> rouges) {
+  final res = <(String, bool)>[];
+  for (final r in rouges) {
+    final places = occurrencesDans(c.texte.phrases, r);
+    final ok = [
+      for (final (f, ok) in c.resultatsParFaute)
+        // « a bus » (English test) : la faute porte sur l'entrée entière.
+        if (f.correct.toLowerCase() == r.toLowerCase() ||
+            places.any((o) => o.$1 == f.phrase && o.$2.contains(f.mot)))
+          ok,
+    ];
+    if (ok.isNotEmpty) res.add((r, ok.every((x) => x)));
+  }
+  return res;
 }
 
 // ── Niveau 2 débloqué ───────────────────────────────────────────────────────

@@ -152,7 +152,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('cahier_phrase_suivante')));
     await tester.pumpAndSettle();
-    expect(find.text('gens'), findsOneWidget);
+    expect(find.text('Les gens'), findsOneWidget);
     await tester.tap(find.byKey(const Key('cahier_reecrit')));
     await tester.pumpAndSettle();
 
@@ -171,7 +171,7 @@ void main() {
     final histo = lireHistoriqueRouges(
       prefs.getString(cleMotsRouges(kTitreSintra)),
     );
-    expect(histo.single.rouges, ['gens']);
+    expect(histo.single.rouges, ['Les gens']);
     expect(histo.single.jour, '2026-11-24');
     expect(histo.single.difficiles, hasLength(1));
     // Les confettis des étoiles ne « se posent » jamais : on avance le temps.

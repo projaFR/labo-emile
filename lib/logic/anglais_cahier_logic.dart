@@ -43,6 +43,9 @@ List<QuestionAnglais> composerAnglais(DicteeModel d, Random rng) {
 }
 
 List<String> _entier(String entree) => [entree];
+List<List<int>> _unSeul(String entree) => const [
+  [0],
+];
 
 /// Déroulé d'un English test sur cahier. Chaque « phrase » est une entrée de la
 /// liste, touchée d'un seul bloc ; la suite (réécriture, chasse, étoiles) est
@@ -53,6 +56,7 @@ class SeanceAnglais extends SeanceCahier {
         motsPieges: const [],
         phrases: [for (final q in questions) q.entree],
         decouper: _entier,
+        grouper: _unSeul,
       );
 
   /// « J'ai écrit » : le mot suivant ; après le dernier, la correction.

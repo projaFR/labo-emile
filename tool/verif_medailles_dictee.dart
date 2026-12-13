@@ -189,9 +189,10 @@ void main() {
 
   // ── 3. Papa vérifie ──────────────────────────────────────────────────────
   final phrases = ['Les jardins sont beaux.', 'Les fées dansent, les jardins brillent.'];
-  ok(rougesDuTexte(phrases, {'jardins', 'fées'}).join(',') == 'jardins,fées',
-      'rouges dans l\'ordre du texte, sans doublon');
-  ok(rougesDuTexte(phrases, {}).isEmpty, 'aucun mot choisi');
+  ok(basculerRouge(phrases, const [], 0, 1).single == 'Les jardins',
+      'toucher un mot ajoute son groupe');
+  ok(basculerRouge(phrases, const ['jardins'], 1, 4).isEmpty,
+      'un mot rouge seul (ancien) s\'enlève en le touchant');
   var hist = ajouterSeanceRouges(null, s('2026-12-13', ['jardins']));
   hist = remplacerRougesDerniereSeance(hist, ['jardins', 'fées'],
       jour: '2026-12-13', maj: '2026-12-13T11:00:00Z');

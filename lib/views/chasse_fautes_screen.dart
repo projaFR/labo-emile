@@ -5,6 +5,7 @@ import '../logic/chasse_jeu_logic.dart';
 import '../logic/dictee_cahier_logic.dart' show nettoyerMot;
 import '../services/sound_service.dart';
 import '../theme.dart';
+import '../widgets/puce_mot.dart';
 
 /// Le cœur de la chasse aux fautes (sans barre de titre), utilisé par l'étape 5
 /// de la dictée, par le module seul et par la Révision du jour.
@@ -179,8 +180,7 @@ class _ChasseFautesPanneauState extends State<ChasseFautesPanneau> {
                     bottom: p + 1 < _c.texte.affiches.length ? 14 : 0,
                   ),
                   child: Wrap(
-                    spacing: 6,
-                    runSpacing: 8,
+                    runSpacing: 6,
                     children: [
                       for (var m = 0; m < _c.texte.affiches[p].length; m++)
                         _puce(p, m),
@@ -257,51 +257,42 @@ class _ChasseFautesPanneauState extends State<ChasseFautesPanneau> {
     final montree = f != null && _c.terminee && !corrigee;
     final original = _c.texte.originaux[p][m];
     final texte = corrigee ? original : mot;
-    return InkWell(
+    return PuceMot(
       key: Key('chasse_mot_${p}_$m'),
-      borderRadius: BorderRadius.circular(14),
       onTap: touchable ? () => _toucher(p, m) : null,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 52, minWidth: 40),
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: corrigee
-              ? const Color(0xFFC8E6C9)
-              : montree
-              ? const Color(0xFFFFE0B2)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(14),
-          border: corrigee
-              ? Border.all(color: Colors.green.shade700, width: 2)
-              : montree
-              ? Border.all(color: Colors.deepOrange.shade700, width: 2)
-              : null,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
+      fond: corrigee
+          ? const Color(0xFFC8E6C9)
+          : montree
+          ? const Color(0xFFFFE0B2)
+          : null,
+      bord: corrigee
+          ? Colors.green.shade700
+          : montree
+          ? Colors.deepOrange.shade700
+          : null,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            texte,
+            style: TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w700,
+              color: corrigee ? Colors.green.shade900 : LaboPalette.ink,
+              decoration: montree ? TextDecoration.lineThrough : null,
+            ),
+          ),
+          if (montree)
             Text(
-              texte,
+              original,
+              key: Key('chasse_solution_${p}_$m'),
               style: TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.w700,
-                color: corrigee ? Colors.green.shade900 : LaboPalette.ink,
-                decoration: montree ? TextDecoration.lineThrough : null,
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: Colors.green.shade800,
               ),
             ),
-            if (montree)
-              Text(
-                original,
-                key: Key('chasse_solution_${p}_$m'),
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.green.shade800,
-                ),
-              ),
-          ],
-        ),
+        ],
       ),
     );
   }
