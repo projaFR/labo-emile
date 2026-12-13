@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../logic/chasse_fautes_logic.dart';
+import '../logic/chasse_jeu_logic.dart';
 import '../logic/dictee_cahier_logic.dart';
 import '../logic/texte_maths.dart';
 import '../models/lesson_model.dart';
@@ -9,22 +11,31 @@ import '../services/sound_service.dart';
 import '../services/voix.dart';
 import '../services/voix_base.dart';
 import '../theme.dart';
+import 'chasse_fautes_screen.dart';
 
 /// Séance de dictée sur cahier : Émile écrit à la main, l'appli dicte. Aucun
 /// champ de saisie, aucun clavier, et le texte n'est jamais montré pendant la
-/// dictée. Étapes : mots difficiles, dictée, je me relis, je me corrige.
+/// dictée. Étapes : mots difficiles, dictée, je me relis, je me corrige, chasse aux fautes.
 class DicteeCahierScreen extends StatefulWidget {
   final DicteeModel dictee;
   final String titre;
   final List<MotDictee> motsPieges;
   final Voix voix;
 
-  /// Une étoile vient d'être gagnée (0 : dictée écrite, 1 : correction faite).
+  /// Une étoile vient d'être gagnée (0 : dictée écrite, 1 : correction faite,
+  /// 2 : chasse aux fautes réussie).
   final void Function(int etoile) onEtoile;
 
   /// La correction est marquée : mots rouges (sans doublon) et mots difficiles
   /// ratés à l'étape 1. Appelé une seule fois par séance.
   final void Function(List<String> rouges, List<String> difficiles) onRouges;
+
+  /// La chasse de l'étape 5 est finie (réussie ou non) : la chasse et les mots
+  /// rouges de la séance (pour noter ceux qui ont été retrouvés).
+  final void Function(ChasseFautes chasse, List<String> rouges)? onChasse;
+
+  /// Graine des fautes inventées (l'heure si absente ; fixée dans les tests).
+  final int? graine;
 
   /// Étoiles déjà gagnées (pour l'écran final).
   final List<bool> etoilesAvant;
@@ -37,6 +48,8 @@ class DicteeCahierScreen extends StatefulWidget {
     required this.voix,
     required this.onEtoile,
     required this.onRouges,
+    this.onChasse,
+    this.graine,
     this.etoilesAvant = const [false, false, false],
   });
 
@@ -64,6 +77,9 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
   bool _relu = false;
 
   bool _rougesEnvoyes = false;
+
+  /// Étape 5 : la chasse aux fautes (fabriquée une fois la correction faite).
+  ChasseFautes? _chasse;
 
   bool get _voixUtilisable => _etatVoix?.peutLire ?? false;
   String get _langue => widget.dictee.langue;
@@ -118,6 +134,34 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
     _maj(() {});
   }
 
+  /// La correction est faite : place à la chasse aux fautes, sur le texte de
+  /// SA dictée, en priorité sur ses mots rouges et ses mots difficiles ratés.
+  void _versLaChasse() {
+    if (_chasse != null) return;
+    final t = fabriquerFautes(
+      _s.phrases,
+      seed: widget.graine ?? DateTime.now().millisecondsSinceEpoch,
+      rouges: _s.rouges,
+      difficiles: _s.motsRates,
+      motsRegle: motsDeLaRegle(widget.dictee),
+      regle: widget.dictee.regle,
+    );
+    if (t.fautes.isEmpty) return; // pas de faute sûre : la séance finit là
+    _chasse = ChasseFautes(t);
+    _s.passerALaChasse();
+  }
+
+  void _chasseFinie() {
+    final c = _chasse!;
+    _s.chasseTerminee(reussie: c.reussie);
+    widget.onChasse?.call(c, _s.rouges);
+    if (c.reussie) {
+      SoundService().playSuccess();
+      widget.onEtoile(2);
+    }
+    _maj(() {});
+  }
+
   void _envoyerRouges() {
     if (_rougesEnvoyes) return;
     _rougesEnvoyes = true;
@@ -127,6 +171,7 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
   void _etoileCorrection() {
     SoundService().playSuccess();
     widget.onEtoile(1);
+    _versLaChasse();
   }
 
   // ── Mise en page ─────────────────────────────────────────────────────────
@@ -171,6 +216,7 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
       EtapeCahier.dictee => '2. La dictée',
       EtapeCahier.relecture => '3. Je me relis',
       EtapeCahier.correction || EtapeCahier.aReecrire => '4. Je me corrige',
+      EtapeCahier.chasse => '5. Chasse aux fautes',
       EtapeCahier.fin => 'Bravo !',
     };
   }
@@ -183,6 +229,7 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
       EtapeCahier.relecture => _etapeRelecture(),
       EtapeCahier.correction => _etapeCorrection(),
       EtapeCahier.aReecrire => _etapeReecrire(),
+      EtapeCahier.chasse => _etapeChasse(),
       EtapeCahier.fin => _fin(),
     };
   }
@@ -528,10 +575,16 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
     ];
   }
 
+  // ── Étape 5 : chasse aux fautes ──────────────────────────────────────────
+  List<Widget> _etapeChasse() => [
+    ChasseFautesPanneau(chasse: _chasse!, onFin: _chasseFinie),
+  ];
+
   // ── Fin ──────────────────────────────────────────────────────────────────
   List<Widget> _fin() {
     final e1 = _s.etoile1 || widget.etoilesAvant[0];
     final e2 = _s.etoile2 || widget.etoilesAvant[1];
+    final e3 = _s.etoile3 || widget.etoilesAvant[2];
     Widget etoile(String cle, bool gagnee, String texte) => Column(
       key: Key(cle),
       children: [
@@ -555,7 +608,11 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
     return [
       const SizedBox(height: 10),
       _consigne(
-        _s.etoile2 ? 'Bravo, tu as tout corrigé !' : 'Séance terminée.',
+        _s.etoile3
+            ? 'Bravo, tu as trouvé toutes les fautes !'
+            : _s.etoile2
+            ? 'Bravo, tu as tout corrigé !'
+            : 'Séance terminée.',
         taille: 24,
       ),
       Row(
@@ -563,14 +620,7 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
         children: [
           etoile('cahier_etoile_1', e1, 'Dictée écrite'),
           etoile('cahier_etoile_2', e2, 'Correction faite'),
-          Opacity(
-            opacity: 0.5,
-            child: etoile(
-              'cahier_etoile_3',
-              false,
-              'Chasse aux fautes (bientôt)',
-            ),
-          ),
+          etoile('cahier_etoile_3', e3, 'Chasse aux fautes'),
         ],
       ),
       const SizedBox(height: 10),

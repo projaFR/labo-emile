@@ -6,6 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data/database.dart';
 import '../logic/accueil_logic.dart';
 import '../logic/ce_soir_logic.dart';
+import '../logic/chasse_fautes_logic.dart';
+import '../logic/chasse_jeu_logic.dart';
 import '../logic/dictee_cahier_logic.dart';
 import '../logic/dictee_logic.dart';
 import '../logic/edition_logic.dart';
@@ -31,6 +33,7 @@ import '../widgets/confetti_couche.dart';
 import '../widgets/dialogue_maj.dart';
 import '../widgets/route_rapide.dart';
 import 'aujourdhui_view.dart';
+import 'chasse_fautes_screen.dart';
 import 'dictee_cahier_screen.dart';
 import 'dictee_edition_view.dart';
 import 'dictee_hub_screen.dart';
@@ -248,6 +251,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
     setState(() {
       _cacheQuestions = null;
+      _motsRougesCache = null;
       _derniereImportee = prefs.getString('derniere_lecon_importee');
       _totalDiamonds = prefs.getInt('emile_diamonds') ?? 0;
       _evaluations = lireEvaluations(prefs.getString(kCleEvaluations));
@@ -739,6 +743,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         vus: () => _motsVus[r.lecon.titre] ?? const {},
                         lancer: (a) => _lancerDictee(r, a),
                         lancerCahier: () => _lancerDicteeCahier(r),
+                        lancerChasse: (n) => _lancerChasse(r, n),
+                        niveau2Debloque: () =>
+                            _prefs?.getBool(cleChasseNiveau2(r.lecon.titre)) ??
+                            false,
                         classer: () => _lancerClassement(r),
                         horloge: widget.horloge,
                       )
@@ -826,6 +834,8 @@ class _HomeScreenState extends State<HomeScreen> {
           onEtoile: (i) => _unlockLessonStar(titre, i),
           onRouges: (rouges, difficiles) =>
               _enregistrerMotsRouges(titre, rouges, difficiles),
+          onChasse: (chasse, rouges) =>
+              _enregistrerChasse(titre, chasse, rouges),
         ),
       ),
     );
@@ -838,7 +848,8 @@ class _HomeScreenState extends State<HomeScreen> {
     List<String> rouges,
     List<String> difficiles,
   ) async {
-    final prefs = await SharedPreferences.getInstance();
+    _motsRougesCache = null;
+    final prefs = _prefs ?? await SharedPreferences.getInstance();
     final cle = cleMotsRouges(titre);
     await prefs.setString(
       cle,
@@ -849,6 +860,161 @@ class _HomeScreenState extends State<HomeScreen> {
           rouges: rouges,
           difficiles: difficiles,
         ),
+      ),
+    );
+  }
+
+  /// Chasse aux fautes seule sur le texte de la dictée (niveau 1 ou 2), en
+  /// priorité sur les mots rouges de la dernière séance.
+  Future<void> _lancerChasse(LeconRef r, int niveau) async {
+    final d = r.lecon.dictee!;
+    final titre = r.lecon.titre;
+    if (_navParcours) return;
+    final prefs = _prefs ?? await SharedPreferences.getInstance();
+    if (!mounted) return;
+    final historique = lireHistoriqueRouges(
+      prefs.getString(cleMotsRouges(titre)),
+    );
+    final rouges = motsRougesActuels(historique);
+    final texte = fabriquerFautes(
+      phrasesDeLaDictee(d),
+      seed: DateTime.now().millisecondsSinceEpoch,
+      rouges: rouges,
+      difficiles: historique.isEmpty ? const [] : historique.last.difficiles,
+      motsRegle: motsDeLaRegle(d),
+      regle: d.regle,
+    );
+    if (texte.fautes.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Ce texte est trop court pour une chasse aux fautes.'),
+        ),
+      );
+      return;
+    }
+    _navParcours = true;
+    await Navigator.of(context).push(
+      RouteRapide(
+        builder: (_) => ChasseFautesScreen(
+          titre: titre,
+          texte: texte,
+          niveau: niveau,
+          onTerminee: (c) => _enregistrerChasse(titre, c, rouges),
+        ),
+      ),
+    );
+    _navParcours = false;
+    if (mounted) setState(() {});
+  }
+
+  /// Une chasse est finie : le niveau 2 se débloque après une réussite au
+  /// niveau 1, et chaque mot rouge de [rouges] touché par une faute est noté
+  /// (jour, retrouvé du premier coup ou non). Données locales.
+  Future<void> _enregistrerChasse(
+    String titre,
+    ChasseFautes c,
+    List<String> rouges,
+  ) async {
+    _motsRougesCache = null;
+    final prefs = _prefs ?? await SharedPreferences.getInstance();
+    if (debloqueNiveau2(c)) {
+      await prefs.setBool(cleChasseNiveau2(titre), true);
+    }
+    final voulus = {for (final m in rouges) m.toLowerCase()};
+    final cle = cleReussitesRouges(titre);
+    var json = prefs.getString(cle);
+    var change = false;
+    for (final (f, ok) in c.resultatsParFaute) {
+      if (!voulus.contains(f.correct.toLowerCase())) continue;
+      json = ajouterEssaiMotRouge(
+        json,
+        f.correct,
+        jourLocal(widget.horloge()),
+        reussi: ok,
+      );
+      change = true;
+    }
+    if (change) await prefs.setString(cle, json!);
+    if (mounted) setState(() {});
+  }
+
+  // ── Mots rouges dans la Révision du jour ─────────────────────────────────
+  List<(MotRougeDu, TexteAvecFautes)>? _motsRougesCache;
+  String _motsRougesJour = '';
+
+  /// Les petites chasses de mots rouges à faire aujourd'hui (une phrase, une
+  /// faute par mot) ; un mot qui ne permet aucune faute sûre est laissé de côté.
+  List<(MotRougeDu, TexteAvecFautes)> get _motsRougesDuJour {
+    final now = widget.horloge();
+    final jour = jourLocal(now);
+    final cache = _motsRougesCache;
+    if (cache != null && _motsRougesJour == jour) return cache;
+    final prefs = _prefs;
+    final res = <(MotRougeDu, TexteAvecFautes)>[];
+    if (prefs != null) {
+      final historiques = <String, List<SeanceRouges>>{};
+      final reussites = <String, Map<String, List<EssaiMotRouge>>>{};
+      final dictees = <String, DicteeModel>{};
+      for (final r in _toutes) {
+        final d = r.lecon.dictee;
+        if (d == null || d.langue == 'en') continue;
+        final titre = r.lecon.titre;
+        final h = lireHistoriqueRouges(prefs.getString(cleMotsRouges(titre)));
+        if (h.isEmpty) continue;
+        historiques[titre] = h;
+        reussites[titre] = lireReussitesRouges(
+          prefs.getString(cleReussitesRouges(titre)),
+        );
+        dictees[titre] = d;
+      }
+      final dus = motsRougesDus(
+        historiques: historiques,
+        reussites: reussites,
+        aujourdhui: jour,
+        seuil: ajouterJours(now, -kJoursMotsRouges),
+        max: 100,
+      );
+      for (final m in dus) {
+        if (res.length >= kMotsRougesParJour) break;
+        final t = miniChasse(
+          phrasesDeLaDictee(dictees[m.titre]!),
+          m.mot,
+          seed: Object.hash(jour, m.mot),
+        );
+        if (t != null) res.add((m, t));
+      }
+    }
+    _motsRougesJour = jour;
+    return _motsRougesCache = res;
+  }
+
+  Future<void> _lancerMotsRouges() async {
+    final liste = _motsRougesDuJour;
+    if (liste.isEmpty || _navParcours) return;
+    _navParcours = true;
+    await Navigator.of(context).push(
+      RouteRapide(
+        builder: (_) => ChasseMotsRougesScreen(
+          chasses: liste,
+          onResultat: _enregistrerEssaiMotRouge,
+        ),
+      ),
+    );
+    _navParcours = false;
+    _motsRougesCache = null;
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _enregistrerEssaiMotRouge(MotRougeDu m, bool reussi) async {
+    final prefs = _prefs ?? await SharedPreferences.getInstance();
+    final cle = cleReussitesRouges(m.titre);
+    await prefs.setString(
+      cle,
+      ajouterEssaiMotRouge(
+        prefs.getString(cle),
+        m.mot,
+        jourLocal(widget.horloge()),
+        reussi: reussi,
       ),
     );
   }
@@ -1375,6 +1541,20 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       await prefs.remove(cleMotsRouges(ancienTitre));
     }
+    for (final cle in [cleReussitesRouges]) {
+      final v = prefs.getString(cle(ancienTitre));
+      if (v != null) {
+        if (prefs.getString(cle(propre)) == null) {
+          await prefs.setString(cle(propre), v);
+        }
+        await prefs.remove(cle(ancienTitre));
+      }
+    }
+    final n2 = prefs.getBool(cleChasseNiveau2(ancienTitre));
+    if (n2 != null) {
+      if (n2) await prefs.setBool(cleChasseNiveau2(propre), true);
+      await prefs.remove(cleChasseNiveau2(ancienTitre));
+    }
     if (prefs.getString('derniere_lecon_importee') == ancienTitre) {
       await prefs.setString('derniere_lecon_importee', propre);
     }
@@ -1610,6 +1790,8 @@ class _HomeScreenState extends State<HomeScreen> {
           onContinuer: _continuerLeconDuSoir,
           onRevision: _ouvrirRevision,
           onRevisionLibre: _ouvrirRevisionLibre,
+          nbMotsRouges: _motsRougesDuJour.length,
+          onMotsRouges: _lancerMotsRouges,
           evaluationsUrgentes: urgentes,
           onReviserEvaluation: _ouvrirRevisionEvaluation,
           onOuvrirLeconEvaluation: _ouvrirHub,

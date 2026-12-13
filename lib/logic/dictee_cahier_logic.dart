@@ -4,10 +4,12 @@
 /// corrige lui-même. Aucune saisie au clavier, et le texte n'est jamais montré
 /// pendant la dictée.
 ///
-/// ÉTOILES (deux seulement ici, la 3e viendra avec la chasse aux fautes) :
+/// ÉTOILES :
 ///  - étoile 1 : la dictée a été dictée et écrite jusqu'au bout ;
 ///  - étoile 2 : la correction est faite (toutes les phrases passées, tous les
-///    mots rouges réécrits).
+///    mots rouges réécrits) ;
+///  - étoile 3 : la chasse aux fautes de l'étape 5 est réussie (la seule que
+///    l'appli vérifie vraiment : voir `chasse_jeu_logic.dart`).
 /// Aucune étoile ne dépend du NOMBRE de mots rouges déclarés : sinon Émile
 /// serait tenté de cacher ses fautes.
 library;
@@ -75,7 +77,15 @@ final RegExp _bords = RegExp(r'^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$', unicode: true);
 /// morceau n'est pas un mot (tiret seul, point d'interrogation...).
 String nettoyerMot(String morceau) => morceau.replaceAll(_bords, '');
 
-enum EtapeCahier { mots, dictee, relecture, correction, aReecrire, fin }
+enum EtapeCahier {
+  mots,
+  dictee,
+  relecture,
+  correction,
+  aReecrire,
+  chasse,
+  fin,
+}
 
 /// Déroulé d'une séance de dictée sur cahier.
 class SeanceCahier {
@@ -103,6 +113,9 @@ class SeanceCahier {
   List<String> aReecrire = const [];
   int indexReecrire = 0;
   bool correctionFaite = false;
+
+  // Étape 5 : chasse aux fautes.
+  bool chasseReussie = false;
 
   SeanceCahier({required this.motsPieges, required this.phrases})
     : groupes = [for (final p in phrases) groupesDeMots(p)],
@@ -217,12 +230,31 @@ class SeanceCahier {
     }
   }
 
+  // ── Étape 5 ──────────────────────────────────────────────────────────────
+  /// La correction est faite : place à la chasse aux fautes (si le texte permet
+  /// des fautes sûres ; sinon la séance reste à sa fin).
+  void passerALaChasse() {
+    if (etape == EtapeCahier.fin && correctionFaite && !chasseReussie) {
+      etape = EtapeCahier.chasse;
+    }
+  }
+
+  /// La chasse aux fautes est terminée (réussie ou non) : fin de la séance.
+  void chasseTerminee({required bool reussie}) {
+    if (etape != EtapeCahier.chasse) return;
+    chasseReussie = reussie;
+    etape = EtapeCahier.fin;
+  }
+
   // ── Étoiles ──────────────────────────────────────────────────────────────
   /// Étoile 1 : dictée écrite jusqu'au bout.
   bool get etoile1 => dicteeEcrite;
 
   /// Étoile 2 : correction faite. Ne dépend pas du nombre de mots rouges.
   bool get etoile2 => correctionFaite;
+
+  /// Étoile 3 : chasse aux fautes réussie.
+  bool get etoile3 => chasseReussie;
 }
 
 // ── Mots rouges enregistrés ─────────────────────────────────────────────────

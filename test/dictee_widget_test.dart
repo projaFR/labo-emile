@@ -156,6 +156,13 @@ void main() {
     await tester.tap(find.byKey(const Key('cahier_reecrit')));
     await tester.pumpAndSettle();
 
+    // 5. Chasse aux fautes : ici on abandonne (l'étoile 3 est testée à part).
+    expect(find.byKey(const Key('chasse_texte')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('chasse_abandon')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('chasse_continuer')));
+    await tester.pumpAndSettle();
+
     expect(find.byKey(const Key('cahier_etoile_1')), findsOneWidget);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool('${kTitreSintra}_star_astuces'), isTrue);
@@ -241,7 +248,8 @@ void main() {
     expect(find.byKey(const Key('activite_cahier')), findsOneWidget);
     expect(find.byKey(const Key('activite_mots')), findsNothing);
     expect(find.byKey(const Key('activite_bilan')), findsNothing);
-    expect(find.textContaining('chasse aux fautes (bientôt)'), findsOneWidget);
+    expect(find.byKey(const Key('carte_chasse')), findsOneWidget);
+    expect(find.textContaining('☆ chasse aux fautes'), findsOneWidget);
     await tester.tap(find.byKey(const Key('activite_cahier')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('cahier_commencer')));

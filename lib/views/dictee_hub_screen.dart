@@ -20,6 +20,12 @@ class DicteeHubScreen extends StatefulWidget {
 
   /// Dictée de français : la séance sur cahier (sans clavier).
   final Future<void> Function()? lancerCahier;
+
+  /// Chasse aux fautes seule (niveau 1 ou 2) sur le texte de la dictée.
+  final Future<void> Function(int niveau)? lancerChasse;
+
+  /// Le niveau 2 de la chasse est débloqué (une réussite au niveau 1).
+  final bool Function()? niveau2Debloque;
   final Horloge horloge;
 
   /// « Modifier la leçon » (protégé par le code parent).
@@ -36,6 +42,8 @@ class DicteeHubScreen extends StatefulWidget {
     required this.vus,
     required this.lancer,
     this.lancerCahier,
+    this.lancerChasse,
+    this.niveau2Debloque,
     this.horloge = DateTime.now,
     this.onModifier,
     this.classer,
@@ -73,6 +81,7 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
     final vus = widget.vus();
     final etoiles = widget.etoiles();
     final surCahier = d.langue != 'en' && widget.lancerCahier != null;
+    final niveau2 = widget.niveau2Debloque?.call() ?? false;
     final duJour = proposerActivite(widget.horloge(), d, vus);
     final bilan = dateDuBilan(d);
     final total = clesDictee(d).length;
@@ -122,7 +131,7 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                   surCahier
                       ? '${etoiles[0] ? '⭐' : '☆'} dictée écrite   '
                             '${etoiles[1] ? '⭐' : '☆'} correction faite   '
-                            '🔒 chasse aux fautes (bientôt)'
+                            '${etoiles[2] ? '⭐' : '☆'} chasse aux fautes'
                       : '⭐ ${nombreEtapesFaites(etoiles)}/3   🧠 $pct % bien '
                             'sûrs ($total mots et formes)',
                   key: const Key('etoiles_dictee'),
@@ -164,13 +173,66 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                         style: TextStyle(fontWeight: FontWeight.bold),
                       ),
                       subtitle: const Text(
-                        'Mots difficiles, dictée, je me relis, je me corrige',
+                        'Mots difficiles, dictée, je me relis, je me corrige, chasse aux fautes',
                       ),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () async {
                         await widget.lancerCahier!();
                         if (mounted) setState(() {});
                       },
+                    ),
+                  ),
+                if (surCahier && widget.lancerChasse != null)
+                  Card(
+                    key: const Key('carte_chasse'),
+                    child: Column(
+                      children: [
+                        const ListTile(
+                          leading: Text('🔍', style: TextStyle(fontSize: 28)),
+                          title: Text(
+                            'Chasse aux fautes',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          subtitle: Text(
+                            'Trouve les fautes cachées dans le texte',
+                          ),
+                        ),
+                        ListTile(
+                          key: const Key('activite_chasse_1'),
+                          title: const Text('Niveau 1 : je sais combien'),
+                          subtitle: const Text(
+                            '« Il y a N fautes, trouve-les »',
+                          ),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () async {
+                            await widget.lancerChasse!(1);
+                            if (mounted) setState(() {});
+                          },
+                        ),
+                        ListTile(
+                          key: const Key('activite_chasse_2'),
+                          enabled: niveau2,
+                          title: Text(
+                            niveau2
+                                ? 'Niveau 2 : je ne sais pas combien'
+                                : '🔒 Niveau 2',
+                          ),
+                          subtitle: Text(
+                            niveau2
+                                ? 'Sans savoir combien il y a de fautes'
+                                : 'Réussis d\'abord le niveau 1',
+                          ),
+                          trailing: niveau2
+                              ? const Icon(Icons.chevron_right)
+                              : null,
+                          onTap: niveau2
+                              ? () async {
+                                  await widget.lancerChasse!(2);
+                                  if (mounted) setState(() {});
+                                }
+                              : null,
+                        ),
+                      ],
                     ),
                   ),
                 if (!surCahier)

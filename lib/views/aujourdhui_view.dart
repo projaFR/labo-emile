@@ -24,6 +24,11 @@ class AujourdhuiView extends StatelessWidget {
   final VoidCallback onRevision;
   final VoidCallback onRevisionLibre;
 
+  /// Mots rouges de la dictée à retrouver aujourd'hui (petites chasses aux
+  /// fautes de la Révision du jour).
+  final int nbMotsRouges;
+  final VoidCallback? onMotsRouges;
+
   /// Dictée de la semaine et activité proposée aujourd'hui (null sans dictée).
   final LeconRef? dictee;
   final ActiviteDictee? activiteDictee;
@@ -61,6 +66,8 @@ class AujourdhuiView extends StatelessWidget {
     required this.onContinuer,
     required this.onRevision,
     required this.onRevisionLibre,
+    this.nbMotsRouges = 0,
+    this.onMotsRouges,
     this.dictee,
     this.activiteDictee,
     this.nbMotsARevoir = 0,
@@ -148,6 +155,7 @@ class AujourdhuiView extends StatelessWidget {
           ),
         const SizedBox(height: 16),
         _carteARevoir(),
+        if (nbMotsRouges > 0 && onMotsRouges != null) _carteMotsRouges(),
       ],
     );
   }
@@ -238,6 +246,52 @@ class AujourdhuiView extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Les mots rouges de la dictée reviennent en petites chasses aux fautes.
+  Widget _carteMotsRouges() {
+    return Card(
+      key: const Key('carte_mots_rouges'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Text("🔍", style: TextStyle(fontSize: 22)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    nbMotsRouges > 1
+                        ? "$nbMotsRouges mots rouges à retrouver"
+                        : "1 mot rouge à retrouver",
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                      color: LaboPalette.ink,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton(
+              key: const Key('bouton_mots_rouges'),
+              onPressed: onMotsRouges,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+                shape: RoundedRectangleBorder(borderRadius: LaboShape.card),
+              ),
+              child: const Text(
+                "Chasser les fautes",
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
