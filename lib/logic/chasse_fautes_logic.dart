@@ -547,7 +547,13 @@ List<_Cand> _candidatsPhrase(int p, List<_Jeton> js) {
         !const {'mère', 'tante', 'rue', 'chose', 'soif', 'faim'}.contains(
           suivant,
         ) &&
-        (_detsFeminins.contains(prev1) ||
+        // Avant le nom, il faut un nom féminin sûr derrière (« La petite
+        // joue » peut aussi se corriger en « Le petit ») ; « porte » et les
+        // mots en -ette peuvent être des verbes.
+        ((_detsFeminins.contains(prev1) &&
+                _genre(suivant) == 'f' &&
+                suivant != 'porte' &&
+                !suivant.endsWith('ette')) ||
             (_detsFeminins.contains(prev2) && _genre(prev1) == 'f'))) {
       ajouter(tGenre, masculin, const []);
     }

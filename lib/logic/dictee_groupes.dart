@@ -362,7 +362,8 @@ const List<String> _plurielsEntendus = [
   'issent', 'aissent', 'ennent', 'ettent', 'attent', 'ortent', 'artent',
   'ervent', 'orment', 'sentent', 'mentent', 'isent', 'ousent', 'endent',
   'ondent', 'erdent', 'ordent', 'oivent', 'ivent', 'uivent', 'euvent',
-  'eulent', 'valent', 'solvent', 'aignent', 'eignent', 'oignent', //
+  'eulent', 'valent', 'solvent', 'aignent', 'eignent', 'oignent', 'savent',
+  'bouillent', 'vainquent', 'moulent', //
 ];
 
 bool _commenceParVoyelle(String s) =>
@@ -381,6 +382,28 @@ bool _verbeMuet(List<String> suite) {
   if (verbe.length < 4 || _faussementVerbes.contains(verbe)) return false;
   if (verbe.endsWith('aient')) return true;
   return verbe.endsWith('ent') && !_plurielsEntendus.any(verbe.endsWith);
+}
+
+/// Vrai si un autre verbe du même sujet (« … et finissent », « …, puis
+/// partent ») fait entendre le pluriel. [mots] suivent le pronom.
+bool _autreVerbeEntendu(List<String> mots) {
+  var relie = false;
+  for (final m in mots) {
+    final n = _norme(m);
+    if (const {'et', 'puis', 'mais', 'ou'}.contains(n)) {
+      relie = true;
+    } else if (relie &&
+        !_clitiques.contains(n) &&
+        !_pronomsSujets.contains(n)) {
+      if (!_faussementVerbes.contains(n) &&
+          _plurielsEntendus.any(_noyau(n).endsWith)) {
+        return true;
+      }
+      relie = false;
+    }
+    if (m.endsWith(',')) relie = true;
+  }
+  return false;
 }
 
 /// Vrai si [mots] laissent entendre un pluriel ou des personnes qui peuvent
@@ -420,7 +443,10 @@ String precisionAuto(String phrase, {String precedente = ''}) {
         _indiceDePluriel(motsDeLaPhrase(precedente))) {
       continue;
     }
-    if (_verbeMuet(normes.sublist(i + 1))) res.add('$pronom, au pluriel');
+    if (_verbeMuet(normes.sublist(i + 1)) &&
+        !_autreVerbeEntendu(mots.sublist(i + 1))) {
+      res.add('$pronom, au pluriel');
+    }
   }
   return res.join(', ');
 }

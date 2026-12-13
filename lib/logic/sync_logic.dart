@@ -41,13 +41,29 @@ String identifiantLeconSync(String matiere, String titre) {
 /// été écrit par une appli 2.0.19 ou plus ancienne ; `2` : 2.0.20 à 2.0.25.
 const int kSchemaLeconSync = 4;
 
-/// Remet dans la dictée [distante], écrite par une appli 2.0.25 ou plus
-/// ancienne, les champs que cette appli ne connaît pas : la date du bilan (même
-/// dictée, reconnue à sa date d'ajout) et les phrases à sujet nom.
-LessonModel reprendreChampsDictee(LessonModel locale, LessonModel distante) {
+/// Remet dans la dictée [distante], écrite par une appli plus ancienne, les
+/// champs que cette appli ne connaît pas. Les précisions (2.0.42) toujours ;
+/// la date du bilan (même dictée, reconnue à sa date d'ajout), les phrases à
+/// sujet nom, les traductions et les emojis seulement pour une appli 2.0.25 ou
+/// plus ancienne : avec [seulementPrecisions], un champ vidé reste vide.
+LessonModel reprendreChampsDictee(
+  LessonModel locale,
+  LessonModel distante, {
+  bool seulementPrecisions = false,
+}) {
   final a = locale.dictee;
   final b = distante.dictee;
   if (a == null || b == null) return distante;
+  // Précisions : remises pour les phrases restées identiques.
+  final precisions = b.precisions.isNotEmpty
+      ? b.precisions
+      : {
+          for (final e in a.precisions.entries)
+            if (b.phrases.contains(e.key)) e.key: e.value,
+        };
+  if (seulementPrecisions) {
+    return distante.copyWith(dictee: b.copyWith(precisions: precisions));
+  }
   final noms = {
     for (final m in a.mots)
       if (m.phrasesNoms.isNotEmpty) m.mot: m.phrasesNoms,
@@ -65,13 +81,7 @@ LessonModel reprendreChampsDictee(LessonModel locale, LessonModel distante) {
       dateBilan: b.dateBilan.isEmpty && a.ajoutee == b.ajoutee
           ? a.dateBilan
           : b.dateBilan,
-      // Précisions (2.0.42) : remises pour les phrases restées identiques.
-      precisions: b.precisions.isNotEmpty
-          ? b.precisions
-          : {
-              for (final e in a.precisions.entries)
-                if (b.phrases.contains(e.key)) e.key: e.value,
-            },
+      precisions: precisions,
       mots: [
         for (final m in b.mots)
           (m.phrasesNoms.isEmpty && noms.containsKey(m.mot)) ||
@@ -331,7 +341,11 @@ ResultatFusionLecons fusionnerLecons({
     if (d.avantPrecisions &&
         loc != null &&
         !(modifLoc != null && modifLoc.compareTo(d.modifieLe) > 0)) {
-      final reprise = reprendreChampsDictee(loc.lecon, leconDist);
+      final reprise = reprendreChampsDictee(
+        loc.lecon,
+        leconDist,
+        seulementPrecisions: !d.avantCalendrier,
+      );
       final json = jsonEncode(reprise.toJson());
       if (json != jsonEncode(leconDist.toJson())) {
         ajouterDansFusion(d.matiere, reprise);

@@ -84,17 +84,22 @@ void main() {
     'Les enfants sortent et ils chantent.',
     'Paul et Léa jouent, puis ils rentrent.',
     'Ils chantent tous.',
+    'Ils savent lire.',
+    'Ils chantent et finissent.',
+    'Ils chantent, puis partent.',
     'Des équipes de maçons consolident les façades.',
   ]) {
     ok(precisionAuto(sure).isEmpty, 'pas de précision : $sure');
   }
+  // « meurt » et « meurent » se prononcent pareil : la précision reste.
+  ok(precisionAuto('Ils meurent de soif.') == 'ils, au pluriel', 'meurent');
   ok(
     precisionAuto('Ils chantent.', precedente: 'Voici les oiseaux.').isEmpty,
     'la phrase d\'avant le dit',
   );
   final s = SeanceCahier(
     motsPieges: const [],
-    phrases: const ['Le soir, ils chantent, puis partent.'],
+    phrases: const ['Le soir, ils chantent, puis rentrent.'],
   );
   final dits = <String>[];
   while (s.etape == EtapeCahier.dictee) {
@@ -173,6 +178,31 @@ void main() {
     ok(t.fautes.length >= 4, 'assez de fautes');
   }
 
+  // Genre de l'adjectif : seulement avec un nom féminin sûr.
+  for (final douteuse in [
+    'La petite joue dans le jardin.',
+    'La première arrive.',
+    'Voici la dernière élève.',
+    'La petite jette la balle.',
+    'La petite porte le sac.',
+  ]) {
+    for (var seed = 0; seed < 40; seed++) {
+      ok(
+        fabriquerFautes([douteuse], seed: seed, n: 5).fautes.every(
+          (f) => !const {'petit', 'premier', 'dernier'}.contains(f.fautif),
+        ),
+        'pas de faute de genre : $douteuse',
+      );
+    }
+  }
+  for (final (sure, mot, faux) in const [
+    ('Voici la petite maison.', 'petite', 'petit'),
+    ('Voici la ville ancienne.', 'ancienne', 'ancien'),
+  ]) {
+    final f = miniChasse([sure], mot);
+    ok(f != null && f.fautes.single.fautif == faux, 'faute de genre : $sure');
+  }
+
   // 6. Anciens mots rouges (mots seuls) : lisibles, rejoués, jamais perdus.
   final ancien = lireHistoriqueRouges(
     jsonEncode({
@@ -220,6 +250,45 @@ void main() {
     reprendreChampsDictee(locale, vieille).dictee!.precisions.isNotEmpty,
     'remises après une ancienne appli',
   );
+
+  // Schéma 3 (2.0.26 à 2.0.41) : seules les précisions sont remises ; un champ
+  // vidé par le parent reste vide. Avant (schéma 2), tout est remis.
+  const avecEmoji = DicteeModel(
+    langue: 'en',
+    mots: [
+      MotDictee(mot: 'a bus', categorie: 'nom', traduction: 'un bus', emoji: 'B'),
+    ],
+    phrases: ['Ils chantent.'],
+    precisions: {'Ils chantent.': 'ils, au pluriel'},
+  );
+  const vide = DicteeModel(
+    langue: 'en',
+    mots: [MotDictee(mot: 'a bus', categorie: 'nom')],
+    phrases: ['Ils chantent.'],
+  );
+  final ici = locale.copyWith(dictee: avecEmoji);
+  final id = identifiantLeconSync('Anglais', 'T');
+  for (final (schema, emoji) in [(3, ''), (2, 'B')]) {
+    final champs = LeconSyncDistante(
+      id: id,
+      matiere: 'Anglais',
+      lecon: locale.copyWith(dictee: vide),
+      modifieLe: '2026-12-13T10:00:00.000Z',
+    ).toFirestoreFields()..['schema'] = schema;
+    final r = fusionnerLecons(
+      localesCustom: {
+        'Anglais': [ici],
+      },
+      distantes: {id: LeconSyncDistante.tryFromFirestoreFields(id, champs)!},
+      suppressionsLocales: const {},
+      titresBase: const {},
+      maintenantIso: '2026-12-13T11:00:00.000Z',
+    );
+    final d = r.localesFusionnees['Anglais']!.single.dictee!;
+    ok(d.mots.single.emoji == emoji, 'schéma $schema, emoji : ${d.mots.single.emoji}');
+    ok(d.mots.single.traduction.isEmpty == emoji.isEmpty, 'schéma $schema');
+    ok(d.precisions.isNotEmpty, 'schéma $schema : précisions remises');
+  }
 
   stdout.writeln('Dictée Tombouctou : OK');
 }
