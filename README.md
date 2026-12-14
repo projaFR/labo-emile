@@ -1,10 +1,14 @@
-# 🔬 Labo d'Émile — version 2.0.42
+# 🔬 Labo d'Émile — version 2.0.43
 
 Application éducative Flutter (vraie appli Android `fr.thibaut.laboemile`, et PWA web) pour enfants, conçue pour apprendre en s'amusant grâce à un système de leçons injectées par l'IA.
 
 ---
 
 ## 📱 Fonctionnalités
+
+### Écran allumé pendant la dictée (2.0.43)
+- L'écran ne s'éteint plus pendant la dictée sur cahier (français et anglais) ni pendant la chasse aux fautes ; il est relâché en quittant l'écran (`lib/services/ecran_allume.dart`).
+- Android : `FLAG_KEEP_SCREEN_ON` (canal natif). Web : Screen Wake Lock (iPad : iPadOS 16.4 ou plus ; 18.4 ou plus pour l'appli ajoutée à l'écran d'accueil). Windows : rien, aucune DLL.
 
 ### Dictée : retouches après le premier essai (2.0.42)
 - **Groupes dictés selon le sens** (ponctuation, puis sujet, verbe, compléments ; 3 à 7 mots environ) et **ponctuation dite** (« virgule », « point »). Règles fixes dans `lib/logic/dictee_groupes.dart`.

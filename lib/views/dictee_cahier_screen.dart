@@ -11,6 +11,7 @@ import '../logic/dictee_cahier_logic.dart';
 import '../logic/dictee_medailles_logic.dart';
 import '../logic/texte_maths.dart';
 import '../models/lesson_model.dart';
+import '../services/ecran_allume.dart';
 import '../services/sound_service.dart';
 import '../services/voix.dart';
 import '../services/voix_base.dart';
@@ -141,6 +142,8 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
   @override
   void initState() {
     super.initState();
+    // Il écrit sur son cahier sans toucher l'écran.
+    EcranAllume.garder();
     widget.voix.verifier(_langue).then((e) {
       if (mounted) setState(() => _etatVoix = e);
     });
@@ -153,6 +156,7 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
 
   @override
   void dispose() {
+    EcranAllume.relacher();
     unawaited(widget.voix.arreter());
     super.dispose();
   }

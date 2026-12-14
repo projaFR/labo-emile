@@ -25,6 +25,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -43,6 +44,7 @@ class MainActivity : FlutterActivity() {
         private const val REQ_GALERIE = 2002
         private const val CANAL_MAJ = "fr.thibaut.laboemile/maj"
         private const val REQ_SOURCES = 2003
+        private const val CANAL_ECRAN = "fr.thibaut.laboemile/ecran"
         // Seul fichier que l'installeur peut recevoir (voir ApkProvider).
         const val DOSSIER_MAJ = "maj"
         const val FICHIER_MAJ = "labo-emile.apk"
@@ -75,6 +77,24 @@ class MainActivity : FlutterActivity() {
             CANAL_PHOTO,
         )
         configurerCanalMaj(flutterEngine)
+        // Écran gardé allumé pendant la dictée (ecran_allume_io.dart).
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            CANAL_ECRAN,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "garder" -> {
+                    val drapeau = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                    if (call.argument<Boolean>("allume") == true) {
+                        window.addFlags(drapeau)
+                    } else {
+                        window.clearFlags(drapeau)
+                    }
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
         canal.setMethodCallHandler { call, result ->
             when (call.method) {
                 "prendrePhoto" -> lancerCamera(result)

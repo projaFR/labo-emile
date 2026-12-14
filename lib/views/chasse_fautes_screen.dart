@@ -4,6 +4,7 @@ import '../logic/chasse_fautes_logic.dart';
 import '../logic/chasse_jeu_logic.dart';
 import '../logic/dictee_cahier_logic.dart' show nettoyerMot;
 import '../services/sound_service.dart';
+import '../services/ecran_allume.dart';
 import '../theme.dart';
 import '../widgets/puce_mot.dart';
 
@@ -535,28 +536,30 @@ class _CadreChasse extends StatelessWidget {
   const _CadreChasse({required this.titre, required this.enfant});
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: LaboPalette.paper,
-    appBar: AppBar(
-      title: Text(
-        titre,
-        style: const TextStyle(
-          fontWeight: FontWeight.bold,
-          color: Colors.white,
+  Widget build(BuildContext context) => GardeEcranAllume(
+    child: Scaffold(
+      backgroundColor: LaboPalette.paper,
+      appBar: AppBar(
+        title: Text(
+          titre,
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+            color: Colors.white,
+          ),
         ),
+        backgroundColor: Theme.of(context).colorScheme.primary,
+        iconTheme: const IconThemeData(color: Colors.white),
+        centerTitle: true,
       ),
-      backgroundColor: Theme.of(context).colorScheme.primary,
-      iconTheme: const IconThemeData(color: Colors.white),
-      centerTitle: true,
-    ),
-    body: SafeArea(
-      top: false,
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: enfant,
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: enfant,
+            ),
           ),
         ),
       ),
