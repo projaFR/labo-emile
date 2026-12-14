@@ -6,6 +6,10 @@ Application éducative Flutter (vraie appli Android `fr.thibaut.laboemile`, et P
 
 ## 📱 Fonctionnalités
 
+### Dictée : découpage et « J'arrête là » (2.0.43)
+- Groupes dictés coupés de préférence **entre le sujet et le verbe** (« Le jeune pharaon / repose dans un grand sarcophage »), le verbe restant avec son complément. Verbes reconnus par une liste fermée (`lib/logic/dictee_groupes.dart`).
+- **« J'arrête là »** (français) à la fin d'une phrase : Émile corrige ce qu'il a écrit, puis reprend à la phrase suivante (ou tout depuis le début). Étoiles, médailles, chasse et mots rouges enregistrés seulement quand toute la dictée est corrigée. La position de reprise reste sur l'appareil (`dictee_reprise_<titre>`), effacée si le texte change.
+
 ### Écran allumé pendant la dictée (2.0.43)
 - L'écran ne s'éteint plus pendant la dictée sur cahier (français et anglais) ni pendant la chasse aux fautes ; il est relâché en quittant l'écran (`lib/services/ecran_allume.dart`).
 - Android : `FLAG_KEEP_SCREEN_ON` (canal natif). Web : Screen Wake Lock (iPad : iPadOS 16.4 ou plus ; 18.4 ou plus pour l'appli ajoutée à l'écran d'accueil). Windows : rien, aucune DLL.

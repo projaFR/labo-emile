@@ -67,6 +67,13 @@ class DicteeCahierScreen extends StatefulWidget {
   /// Demande le code parent (celui de l'Espace Parent par défaut).
   final Future<bool> Function(BuildContext context)? demanderCode;
 
+  /// Dictée de français commencée un autre jour (« J'arrête là »).
+  final RepriseDictee? reprise;
+
+  /// Garde où reprendre (null : oublie). Sans lui, pas de bouton « J'arrête
+  /// là ».
+  final void Function(RepriseDictee? reprise)? onReprise;
+
   const DicteeCahierScreen({
     super.key,
     required this.dictee,
@@ -82,6 +89,8 @@ class DicteeCahierScreen extends StatefulWidget {
     this.medaillesFin,
     this.onPapaVerifie,
     this.demanderCode,
+    this.reprise,
+    this.onReprise,
   });
 
   @override
@@ -99,12 +108,17 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
     Random(_graine),
   );
 
-  late final SeanceCahier _s = _anglais
+  late SeanceCahier _s = _nouvelleSeance(_reprise);
+
+  late RepriseDictee? _reprise = _anglais ? null : widget.reprise;
+
+  SeanceCahier _nouvelleSeance(RepriseDictee? reprise) => _anglais
       ? SeanceAnglais(_questions)
       : SeanceCahier(
           motsPieges: widget.motsPieges,
           phrases: phrasesDeLaDictee(widget.dictee),
           precisionsParent: widget.dictee.precisions,
+          reprise: reprise,
         );
 
   /// Anglais : la voix française (celle de la dictée reste [_etatVoix]).
@@ -192,7 +206,8 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
     }
   }
 
-  String get _texteEntier => _s.phrases.join(' ');
+  /// Le texte de la séance (tout, ou ce qui reste, ou ce qu'il a écrit).
+  String get _texteEntier => _s.phrasesDuJour.join(' ');
 
   void _maj(VoidCallback f) => setState(f);
 
@@ -252,16 +267,82 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
     _maj(() {});
   }
 
+  /// Après un arrêt, les mots rouges attendent la fin de la dictée.
   void _envoyerRouges() {
-    if (_rougesEnvoyes) return;
+    if (_rougesEnvoyes || _s.partielle) return;
     _rougesEnvoyes = true;
     widget.onRouges(_s.rouges, List.of(_s.motsRates));
   }
 
   void _etoileCorrection() {
     SoundService().playSuccess();
+    // Arrêt avant la fin : ni étoile ni chasse, on note où reprendre.
+    if (_s.partielle) {
+      widget.onReprise?.call(_s.repriseSuivante);
+      return;
+    }
+    widget.onReprise?.call(null);
     widget.onEtoile(1);
     _versLaChasse();
+  }
+
+  // ── « J'arrête là » ───────────────────────────────────────────────────────
+  Future<bool> _confirmer(
+    String titre,
+    String texte, {
+    required String oui,
+    required String non,
+  }) async {
+    final reponse = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(titre),
+        content: Text(texte, style: const TextStyle(fontSize: 18)),
+        actionsAlignment: MainAxisAlignment.center,
+        actionsOverflowButtonSpacing: 8,
+        actions: [
+          OutlinedButton(
+            key: const Key('cahier_confirmer_non'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(non, style: const TextStyle(fontSize: 18)),
+          ),
+          ElevatedButton(
+            key: const Key('cahier_confirmer_oui'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(oui, style: const TextStyle(fontSize: 18)),
+          ),
+        ],
+      ),
+    );
+    return reponse == true && mounted;
+  }
+
+  Future<void> _arreterLa() async {
+    final ok = await _confirmer(
+      'Tu t\'arrêtes là ?',
+      'Finis d\'écrire ta phrase. Tu corriges ce que tu as écrit, et la '
+          'prochaine fois on continue.',
+      oui: 'Oui, j\'arrête',
+      non: 'Non, je continue',
+    );
+    if (!ok) return;
+    unawaited(widget.voix.arreter());
+    _maj(_s.arreterIci);
+  }
+
+  Future<void> _toutRecommencer() async {
+    final ok = await _confirmer(
+      'Tout recommencer ?',
+      'On reprend la dictée à la première phrase.',
+      oui: 'Oui, au début',
+      non: 'Non',
+    );
+    if (!ok) return;
+    widget.onReprise?.call(null);
+    _maj(() {
+      _reprise = null;
+      _s = _nouvelleSeance(null);
+    });
   }
 
   // ── Mise en page ─────────────────────────────────────────────────────────
@@ -437,10 +518,26 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
           : 'Je dicte, tu écris à la main, puis tu te corriges.',
       taille: 17,
     ),
-    _gros('cahier_commencer', 'C\'est parti', () {
-      _maj(() => _commence = true);
-      if (_anglais && _s.etape == EtapeCahier.dictee) _direQuestion();
-    }),
+    if (_reprise != null)
+      _consigne(
+        'Tu en es à la phrase ${_s.debut + 1} sur ${_s.phrases.length}.',
+        taille: 18,
+      ),
+    _gros(
+      'cahier_commencer',
+      _reprise != null ? '▶️ Je continue' : 'C\'est parti',
+      () {
+        _maj(() => _commence = true);
+        if (_anglais && _s.etape == EtapeCahier.dictee) _direQuestion();
+      },
+    ),
+    if (_reprise != null)
+      _gros(
+        'cahier_recommencer',
+        'Tout recommencer depuis le début',
+        _toutRecommencer,
+        clair: true,
+      ),
   ];
 
   // ── Étape 1 : mots difficiles ────────────────────────────────────────────
@@ -506,7 +603,11 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
   List<Widget> _etapeDictee() {
     if (!_dicteeEnCours) {
       return [
-        _consigne('D\'abord, j\'écoute tout le texte.'),
+        _consigne(
+          _s.debut > 0
+              ? 'D\'abord, j\'écoute la suite du texte.'
+              : 'D\'abord, j\'écoute tout le texte.',
+        ),
         _avertissementVoix(),
         _gros(
           'cahier_ecouter_texte',
@@ -551,6 +652,8 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
       _gros('cahier_suivant', '➡️ Suivant', _suivantDictee),
       const SizedBox(height: 14),
       _consigne('Majuscule ? Point ?', taille: 15),
+      if (widget.onReprise != null && _s.peutArreter)
+        _gros('cahier_arreter', '✋ J\'arrête là', _arreterLa, clair: true),
     ];
   }
 
@@ -769,7 +872,7 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
   // ── Étape 4 : je me corrige ──────────────────────────────────────────────
   List<Widget> _etapeCorrection() {
     final morceaux = motsDeLaPhrase(_s.phraseACorriger);
-    final derniere = _s.phraseCorrection + 1 >= _s.phrases.length;
+    final derniere = _s.phraseCorrection + 1 >= _s.fin;
     return [
       _progression(
         'Phrase ${_s.phraseCorrection + 1} sur ${_s.phrases.length}',
@@ -895,7 +998,27 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
     });
   }
 
+  /// Fin d'une séance arrêtée avant la fin de la dictée : pas d'étoile.
+  List<Widget> _finPartielle() => [
+    const Text(
+      '👏',
+      textAlign: TextAlign.center,
+      style: TextStyle(fontSize: 64),
+    ),
+    _consigne('Bravo, c\'est corrigé !', taille: 24),
+    _consigne(
+      'La prochaine fois, on continue à la phrase ${_s.fin + 1} sur '
+      '${_s.phrases.length}.',
+    ),
+    _consigne(
+      'Les étoiles arrivent quand toute la dictée est finie.',
+      taille: 16,
+    ),
+    _gros('cahier_terminer', 'Terminer', () => Navigator.of(context).pop()),
+  ];
+
   List<Widget> _fin() {
+    if (_s.partielle) return _finPartielle();
     final e1 = _s.etoile1 || widget.etoilesAvant[0];
     final e2 = _s.etoile2 || widget.etoilesAvant[1];
     final e3 = _s.etoile3 || widget.etoilesAvant[2];

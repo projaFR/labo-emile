@@ -92,6 +92,63 @@ const Set<String> _faussementVerbes = {
   'extrait', //
 };
 
+/// Radicaux de verbes du 1er groupe courants en CE2 : seules les formes en
+/// « -e », « -ent » et « -èrent » servent. Liste fermée, sans les verbes qui se
+/// confondent avec un adjectif (ferme, calme, vide, double, sombre…).
+const String _radicaux =
+    'abandonn abrit accompagn admir ador aid aim ajout allum amus apport '
+    'approch arros arrêt arriv attaqu attrap avanc balanc bavard bloqu '
+    'bouscul brill brod brûl cach caress cass chant chass cherch chuchot '
+    'circul class coll command commenc compt consolid continu contempl coup '
+    'coul creus cri croqu cueill cuisin dans déball décid décor découp '
+    'déguis déjeun demand déménag dépass dépos dérang descend dessin dévor '
+    'dirig discut disput distribu domin donn écart échang échapp éclair '
+    'écout écras effac emball emmen empêch emport enferm enlev enregistr '
+    'enseign entass entour entr envelopp escalad essuy étal étonn étudi '
+    'examin explor expliqu fabriqu fil fix flott fouill frapp frott gagn '
+    'gard gliss gout goût grimp grogn guett guid habill habit hésit imagin '
+    'indiqu install invent invit jou jur lanc lav longe lutt mang manqu '
+    'march mélang menac mérit mim mont montr murmur nag navigu not observ '
+    'occup orn oubli parl particip pass patient pêch pédal pench pens perch '
+    'pilot pique plac plaisant plant pleur pli plong port pos poss pouss '
+    'prépar présent press prêt progress promen protèg protég quitt racont '
+    'rall ramass ramp rang rapport rassembl rat réchauff récit récolt '
+    'recouvr refus regard regrett remarqu rembours remercie remont rencontr '
+    'rentr renvers répar repos représent respir ressembl retomb retourn '
+    'retrouv réveill révis rêv ronfl ronronn roucoul roul sabl salu saut '
+    'sauv savour secou sembl séjourn serr siffl sign signal soign sonn '
+    'soufflo souffl soulèv soupir sursaut surveill survol taill tap tard '
+    'téléphon termin tir tomb touch tourn tousse trac traîn trait travaill '
+    'travers trembl tricot tromp trott trouv tutoy utilis vers veill '
+    'visit voyag vol';
+
+/// Formes à part (radical modifié, 2e et 3e groupes).
+const String _autresFormes =
+    'achète achètent amène amènent appelle appellent emmène emmènent enlève '
+    'enlèvent espère espèrent jette jettent lève lèvent mène mènent pèse '
+    'pèsent possède possèdent préfère préfèrent promène promènent répète '
+    'répètent aboie aboient essaie essaient envoie envoient nettoie nettoient '
+    'paie paient balaie balaient appuie appuient ouvre ouvrent couvre couvrent '
+    'découvre découvrent offre offrent cueille cueillent accueille '
+    'accueillent dort dorment courent part partent sort sortent sent sentent '
+    'sert servent tient tiennent revient reviennent construit construisent '
+    'détruit détruisent conduit conduisent écrit écrivent décrit décrivent '
+    'lit lisent boit boivent reçoit reçoivent aperçoit aperçoivent sait savent '
+    'connaît connaissent apparaît apparaissent disparaît disparaissent naît '
+    'naissent meurt meurent suit suivent rit rient sourit sourient finit '
+    'finissent choisit choisissent grandit grandissent nourrit nourrissent '
+    'remplit remplissent bâtit bâtissent obéit obéissent réfléchit '
+    'réfléchissent réussit réussissent surgit surgissent brandit brandissent '
+    'attend attendent descend descendent entend entendent répond répondent '
+    'vend vendent perd perdent rend rendent défend défendent pend pendent '
+    'apprend apprennent comprend comprennent peint peignent rejoint rejoignent '
+    'craint craignent plaît plaisent bout cuit cuisent';
+
+final Set<String> _verbesDeDictee = {
+  for (final r in _radicaux.split(' ')) ...['${r}e', '${r}ent', '${r}èrent'],
+  ..._autresFormes.split(' '),
+};
+
 // ── Mots ────────────────────────────────────────────────────────────────────
 
 final RegExp _elision = RegExp(
@@ -140,25 +197,45 @@ List<String> _motsAvecPonctuation(String phrase) {
 
 const int _interdit = 100000;
 
+/// Vrai si [mot], placé après [avant], est un verbe conjugué. Après un
+/// déterminant, une préposition ou un adjectif placé avant le nom, c'est un
+/// nom (« la porte », « de danse », « une grande marche »).
+bool _verbeApres(String avant, String mot) {
+  if (_determinant(avant) ||
+      _prepositionsFortes.contains(avant) ||
+      const {'en', 'par', 'très', 'plus'}.contains(avant) ||
+      adjectifsAvantLeNom.contains(_noyau(avant))) {
+    return false;
+  }
+  return _verbesDeDictee.contains(_noyau(mot)) || _ressembleAUnVerbe(mot);
+}
+
+/// Négatif : cette coupe est préférée aux autres.
+const int _entreSujetEtVerbe = -4;
+
 /// Plus le coût est faible, plus la coupe entre [avant] et [apres] est logique.
 int _coutDeCoupe(String? avantAvant, String avant, String apres) {
   final a = _noyau(avant);
   if (_motsLies.contains(a)) return _interdit;
   final b = _noyau(apres);
   final prefixe = _prefixe(apres);
+  final verbeApres = _verbeApres(avant, apres);
+  final verbeAvant = avantAvant != null && _verbeApres(avantAvant, avant);
   if (_liaisonsDePhrase.contains(apres) ||
       prefixe == 'qu' ||
       prefixe == 'lorsqu' ||
       _pronomsSujets.contains(apres)) {
     return 1;
   }
+  // Le verbe reste avec son complément.
+  if (verbeAvant) return 8;
+  // De préférence entre le sujet et le verbe.
+  if (verbeApres || apres == 'ne' || apres == 'se' || prefixe == 's') {
+    return _entreSujetEtVerbe;
+  }
   if (_prepositionsFortes.contains(apres)) return 2;
   final determinantAvant =
       avantAvant != null && _determinant(avantAvant) && !_determinant(avant);
-  if (apres == 'ne' || (_ressembleAUnVerbe(apres) && !_determinant(avant))) {
-    return 2;
-  }
-  if (_ressembleAUnVerbe(avant)) return 5;
   if (apres == 'et' || apres == 'ou') return 6;
   if (apres == 'de' || b == 'du' || b == 'des' || prefixe == 'd') return 6;
   if (_determinants.contains(b)) return 7;
@@ -196,8 +273,20 @@ List<String> _couper(List<String> mots) {
       for (var k = debut + 1; k < fin; k++) {
         if (const {'qui', 'que', 'dont'}.contains(normes[k])) dedans += 10;
       }
+      final taille = fin - debut;
+      // Un sujet de 2 mots (« Le pharaon ») ou un « reste fermée » final
+      // peuvent être dits seuls, et le verbe garde son complément jusqu'à
+      // 7 mots.
+      final apresSujet = debut > 0 && coupe == _entreSujetEtVerbe;
+      final court =
+          taille == 2 &&
+          (fin < n ? coupes[fin - 1] == _entreSujetEtVerbe : apresSujet);
+      final predicat = (taille == 6 || taille == 7) && apresSujet;
       final total =
-          cout[debut] + coupe + dedans + _coutDeTaille(fin - debut);
+          cout[debut] +
+          coupe +
+          dedans +
+          (court || predicat ? 3 : _coutDeTaille(taille));
       if (total < cout[fin]) {
         cout[fin] = total;
         depuis[fin] = debut;
@@ -428,9 +517,15 @@ String precisionAuto(String phrase, {String precedente = ''}) {
   final normes = [for (final m in mots) _norme(m)];
   // Un pluriel qui s'entend ailleurs dans la phrase suffit.
   if (normes.any(
-    (n) =>
-        const {'tous', 'toutes', 'eux', 'sont', 'ont', 'font', 'vont'}
-            .contains(n),
+    (n) => const {
+      'tous',
+      'toutes',
+      'eux',
+      'sont',
+      'ont',
+      'font',
+      'vont',
+    }.contains(n),
   )) {
     return '';
   }
@@ -459,10 +554,8 @@ List<String> precisionsDesPhrases(
 ) => [
   for (var p = 0; p < phrases.length; p++)
     switch (manuelles[phrases[p].trim()]?.trim()) {
-      null || '' => precisionAuto(
-        phrases[p],
-        precedente: p > 0 ? phrases[p - 1] : '',
-      ),
+      null ||
+      '' => precisionAuto(phrases[p], precedente: p > 0 ? phrases[p - 1] : ''),
       '-' => '',
       final manuelle => manuelle,
     },

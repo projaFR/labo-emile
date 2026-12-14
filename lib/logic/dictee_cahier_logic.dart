@@ -54,15 +54,7 @@ final RegExp _bords = RegExp(r'^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$', unicode: true);
 /// morceau n'est pas un mot (tiret seul, point d'interrogation...).
 String nettoyerMot(String morceau) => morceau.replaceAll(_bords, '');
 
-enum EtapeCahier {
-  mots,
-  dictee,
-  relecture,
-  correction,
-  aReecrire,
-  chasse,
-  fin,
-}
+enum EtapeCahier { mots, dictee, relecture, correction, aReecrire, chasse, fin }
 
 /// Déroulé d'une séance de dictée sur cahier.
 class SeanceCahier {
@@ -77,6 +69,15 @@ class SeanceCahier {
   final List<String> motsRates = [];
 
   // Étape 2 : la dictée.
+  /// Première phrase dictée dans cette séance (reprise après « J'arrête là »).
+  final int debut;
+
+  /// Rang après la dernière phrase de cette séance.
+  int fin;
+
+  /// Mots rouges des séances d'avant, pour la même dictée.
+  final List<String> rougesAvant;
+
   int phrase = 0;
   int groupe = 0;
   bool dicteeEcrite = false;
@@ -109,14 +110,49 @@ class SeanceCahier {
     this.decouper = motsDeLaPhrase,
     this.grouper = groupesDeCorrection,
     Map<String, String> precisionsParent = const {},
-  }) : groupes = [for (final p in phrases) groupesDeMots(p)],
-      precisions = precisionsDesPhrases(phrases, precisionsParent),
-      _marques = [for (final _ in phrases) <int>{}],
-      etape = motsPieges.isNotEmpty
-          ? EtapeCahier.mots
-          : phrases.isNotEmpty
-          ? EtapeCahier.dictee
-          : EtapeCahier.fin;
+    RepriseDictee? reprise,
+  }) : debut = reprise?.phrase ?? 0,
+       fin = phrases.length,
+       rougesAvant = reprise?.rouges ?? const [],
+       groupes = [for (final p in phrases) groupesDeMots(p)],
+       precisions = precisionsDesPhrases(phrases, precisionsParent),
+       _marques = [for (final _ in phrases) <int>{}],
+       etape = motsPieges.isNotEmpty && reprise == null
+           ? EtapeCahier.mots
+           : phrases.isNotEmpty
+           ? EtapeCahier.dictee
+           : EtapeCahier.fin {
+    phrase = debut;
+    phraseCorrection = debut;
+    motsRates.addAll(reprise?.difficiles ?? const []);
+  }
+
+  /// Vrai si Émile s'est arrêté avant la fin de la dictée.
+  bool get partielle => fin < phrases.length;
+
+  /// « J'arrête là » n'est possible qu'à la fin d'une phrase, et s'il en
+  /// reste.
+  bool get peutArreter =>
+      etape == EtapeCahier.dictee &&
+      phrases.length > phrase + 1 &&
+      groupe + 1 == groupes[phrase].length;
+
+  /// Il s'arrête : il relit et corrige ce qu'il a écrit.
+  void arreterIci() {
+    if (!peutArreter) return;
+    fin = phrase + 1;
+    etape = EtapeCahier.relecture;
+  }
+
+  /// Le texte de cette séance.
+  List<String> get phrasesDuJour => phrases.sublist(debut, fin);
+
+  /// Où reprendre la prochaine fois, après un arrêt.
+  RepriseDictee get repriseSuivante => RepriseDictee(
+    phrase: fin,
+    rouges: rouges,
+    difficiles: List.of(motsRates),
+  );
 
   // ── Étape 1 ──────────────────────────────────────────────────────────────
   MotDictee get motCourant => motsPieges[indexMot];
@@ -183,10 +219,9 @@ class SeanceCahier {
         nettoyerMot(morceaux[mot]).isEmpty) {
       return;
     }
-    final groupe = grouper(phraseACorriger).firstWhere(
-      (g) => g.contains(mot),
-      orElse: () => [mot],
-    );
+    final groupe = grouper(
+      phraseACorriger,
+    ).firstWhere((g) => g.contains(mot), orElse: () => [mot]);
     final marques = _marques[phraseCorrection];
     if (marques.contains(mot)) {
       marques.removeAll(groupe);
@@ -198,9 +233,22 @@ class SeanceCahier {
     }
   }
 
-  /// Mots et groupes rouges de toute la séance, sans doublon, dans l'ordre du
-  /// texte.
+  /// Mots et groupes rouges de toute la dictée (séances d'avant comprises),
+  /// sans doublon, dans l'ordre du texte.
   List<String> get rouges {
+    final vus = <String>{};
+    final res = <String>[];
+    for (final m in rougesAvant) {
+      if (vus.add(m.toLowerCase())) res.add(m);
+    }
+    for (final m in rougesDuJour) {
+      if (vus.add(m.toLowerCase())) res.add(m);
+    }
+    return res;
+  }
+
+  /// Ceux de cette séance : les seuls à réécrire aujourd'hui.
+  List<String> get rougesDuJour {
     final vus = <String>{};
     final res = <String>[];
     for (var p = 0; p < phrases.length; p++) {
@@ -220,11 +268,11 @@ class SeanceCahier {
   /// fin s'il n'y en a pas).
   void phraseCorrectionSuivante() {
     if (etape != EtapeCahier.correction) return;
-    if (phraseCorrection + 1 < phrases.length) {
+    if (phraseCorrection + 1 < fin) {
       phraseCorrection++;
       return;
     }
-    aReecrire = rouges;
+    aReecrire = rougesDuJour;
     indexReecrire = 0;
     if (aReecrire.isEmpty) {
       correctionFaite = true;
@@ -250,7 +298,10 @@ class SeanceCahier {
   /// La correction est faite : place à la chasse aux fautes (si le texte permet
   /// des fautes sûres ; sinon la séance reste à sa fin).
   void passerALaChasse() {
-    if (etape == EtapeCahier.fin && correctionFaite && !chasseReussie) {
+    if (etape == EtapeCahier.fin &&
+        correctionFaite &&
+        !partielle &&
+        !chasseReussie) {
       etape = EtapeCahier.chasse;
     }
   }
@@ -267,10 +318,58 @@ class SeanceCahier {
   bool get etoile1 => dicteeEcrite;
 
   /// Étoile 2 : correction faite. Ne dépend pas du nombre de mots rouges.
-  bool get etoile2 => correctionFaite;
+  bool get etoile2 => correctionFaite && !partielle;
 
   /// Étoile 3 : chasse aux fautes réussie.
   bool get etoile3 => chasseReussie;
+}
+
+// ── Reprise après « J'arrête là » (locale à l'appareil) ────────────────────
+
+/// Clé locale de la reprise : ni synchronisée ni sauvegardée.
+String cleRepriseDictee(String titre) => 'dictee_reprise_$titre';
+
+/// Où Émile s'est arrêté, et ce qu'il a déjà raté.
+class RepriseDictee {
+  /// Première phrase pas encore écrite (à partir de 0).
+  final int phrase;
+  final List<String> rouges;
+  final List<String> difficiles;
+
+  const RepriseDictee({
+    required this.phrase,
+    this.rouges = const [],
+    this.difficiles = const [],
+  });
+
+  /// Le texte de la dictée est gardé : s'il change, la reprise ne vaut plus.
+  String ecrire(List<String> phrases) => jsonEncode({
+    'texte': phrases,
+    'phrase': phrase,
+    'rouges': rouges,
+    'difficiles': difficiles,
+  });
+
+  /// Null si rien, si c'est abîmé ou si le texte a changé.
+  static RepriseDictee? lire(String? json, List<String> phrases) {
+    if (json == null) return null;
+    try {
+      final v = jsonDecode(json) as Map;
+      final n = v['phrase'] as int;
+      if (n <= 0 ||
+          n >= phrases.length ||
+          jsonEncode(v['texte']) != jsonEncode(phrases)) {
+        return null;
+      }
+      return RepriseDictee(
+        phrase: n,
+        rouges: _listeTextes(v['rouges']),
+        difficiles: _listeTextes(v['difficiles']),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
 }
 
 // ── Mots rouges enregistrés ─────────────────────────────────────────────────

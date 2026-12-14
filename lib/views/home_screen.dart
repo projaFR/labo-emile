@@ -844,6 +844,17 @@ class _HomeScreenState extends State<HomeScreen> {
     final titre = r.lecon.titre;
     if (_navParcours) return;
     _navParcours = true;
+    // Dictée de français arrêtée un autre jour (oubliée si le texte a changé).
+    final cle = cleRepriseDictee(titre);
+    final phrases = phrasesDeLaDictee(d);
+    final reprise = d.langue == 'en'
+        ? null
+        : RepriseDictee.lire(_prefs?.getString(cle), phrases);
+    if (reprise == null) await _prefs?.remove(cle);
+    if (!mounted) {
+      _navParcours = false;
+      return;
+    }
     await Navigator.of(context).push(
       RouteRapide(
         builder: (_) => DicteeCahierScreen(
@@ -860,6 +871,10 @@ class _HomeScreenState extends State<HomeScreen> {
               _enregistrerMotsRouges(titre, rouges, difficiles),
           onChasse: (chasse, rouges) =>
               _enregistrerChasse(titre, chasse, rouges),
+          reprise: reprise,
+          onReprise: (r) => r == null
+              ? _prefs?.remove(cle)
+              : _prefs?.setString(cle, r.ecrire(phrases)),
         ),
       ),
     );
