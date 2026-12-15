@@ -130,8 +130,8 @@ class _ComparerModelesViewState extends State<ComparerModelesView> {
         erreur = const ErreurGeminiLecon('Comparaison annulée.');
       } on ErreurGeminiLecon catch (e) {
         erreur = e;
-      } catch (_) {
-        erreur = const ErreurGeminiLecon('Erreur inattendue.');
+      } catch (e) {
+        erreur = erreurInattendueGemini(e, apiKey: widget.apiKey);
       } finally {
         client.close();
       }

@@ -132,11 +132,15 @@ class _EchecEssai implements Exception {
   final String message;
   final int priorite;
   final bool arret;
+
+  /// Ligne technique courte (type d'exception + début du message), sans clé.
+  final String? technique;
   const _EchecEssai(
     this.code,
     this.message,
     this.priorite, {
     this.arret = false,
+    this.technique,
   });
 }
 
@@ -290,10 +294,8 @@ Future<List<ModeleGemini>> listerModelesGeminiCompatibles({
       throw const ErreurGeminiLecon(
         'Gemini a mis trop de temps à répondre. Réessaie dans un instant.',
       );
-    } catch (_) {
-      throw const ErreurGeminiLecon(
-        'Impossible de joindre Gemini. Vérifie la connexion internet.',
-      );
+    } catch (e) {
+      throw erreurInattendueGemini(e, apiKey: apiKey);
     }
 
     final echec = _echecHttp(res.statusCode, res.body);
@@ -327,13 +329,23 @@ class TestModeleGemini {
   /// Temps de réponse (`null` pour les anciens résultats).
   final Duration? duree;
 
-  const TestModeleGemini(this.etat, this.code, this.date, [this.duree]);
+  /// Ligne technique courte à recopier (`null` pour les anciens résultats).
+  final String? technique;
+
+  const TestModeleGemini(
+    this.etat,
+    this.code,
+    this.date, [
+    this.duree,
+    this.technique,
+  ]);
 
   Map<String, dynamic> toJson() => {
     'etat': etat.name,
     'code': code,
     'date': date.toIso8601String(),
     if (duree != null) 'dureeMs': duree!.inMilliseconds,
+    if (technique != null) 'technique': technique,
   };
 
   static TestModeleGemini? tryFromJson(Object? json) {
@@ -347,6 +359,7 @@ class TestModeleGemini {
       '${json['code'] ?? ''}',
       date,
       ms is int ? Duration(milliseconds: ms) : null,
+      json['technique'] is String ? json['technique'] as String : null,
     );
   }
 }
@@ -361,6 +374,108 @@ class _Interrompu implements Exception {
 /// La connexion a lâché après le début de la réponse.
 class _ReponseCoupee implements Exception {
   const _ReponseCoupee();
+}
+
+/// Longueur maximale de la ligne technique.
+const int kLongueurTechniqueGemini = 100;
+
+/// Ligne technique lisible : type de l'exception et début du message, sans clé
+/// API, sans adresse complète (seulement le site), sur 100 caractères au plus.
+String ligneTechniqueGemini(Object erreur, {String apiKey = ''}) {
+  if (erreur is _ReponseCoupee) return 'ReponseCoupee';
+  var texte = '${erreur.runtimeType}: $erreur';
+  final cle = apiKey.trim();
+  if (cle.length >= 4) texte = texte.replaceAll(cle, '…');
+  texte = texte
+      .replaceAllMapped(
+        RegExp(r'https?://([^/\s?,;)]+)[^\s,;)]*'),
+        (m) => m[1]!,
+      )
+      .replaceAll(RegExp(r'AIza[\w-]{8,}'), '…')
+      .replaceAll(RegExp(r'key=[^&\s]+', caseSensitive: false), 'key=…')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  if (texte.length > kLongueurTechniqueGemini) {
+    texte = '${texte.substring(0, kLongueurTechniqueGemini - 1)}…';
+  }
+  return texte;
+}
+
+/// Range un échec qui n'est pas un code HTTP : réseau, réponse coupée, délai,
+/// certificat ou erreur inattendue de l'appli.
+_EchecEssai _echecInattendu(
+  Object erreur, {
+  String apiKey = '',
+  bool arret = true,
+}) {
+  final brut = '${erreur.runtimeType} $erreur'.toLowerCase();
+  bool a(List<String> mots) => mots.any(brut.contains);
+  final technique = ligneTechniqueGemini(erreur, apiKey: apiKey);
+  _EchecEssai fait(String code, String message) =>
+      _EchecEssai(code, message, 90, arret: arret, technique: technique);
+  if (erreur is _ReponseCoupee) {
+    return _EchecEssai(
+      _echecCoupure.code,
+      _echecCoupure.message,
+      _echecCoupure.priorite,
+      technique: technique,
+    );
+  }
+  if (a(['handshake', 'certificate', 'tlsexception', 'sslexception'])) {
+    return fait(
+      'certificat',
+      'La connexion sécurisée avec Google a échoué (certificat ou sécurité). '
+          'Vérifie la date et l’heure de l’appareil, le Wi-Fi public, le VPN ou '
+          'l’antivirus.',
+    );
+  }
+  if (erreur is TimeoutException || a(['timeout', 'timed out'])) {
+    return fait('délai dépassé', _messageDelaiGemini);
+  }
+  if (a([
+    'connection closed',
+    'connection reset',
+    'connection terminated',
+    'broken pipe',
+  ])) {
+    return fait(
+      'réponse coupée',
+      'La connexion s’est coupée pendant la réponse de Gemini. Réessaie.',
+    );
+  }
+  if (a(['failed to fetch', 'xmlhttprequest', 'networkerror'])) {
+    return fait(
+      'navigateur : failed to fetch',
+      'Le navigateur n’a pas pu joindre Google (« Failed to fetch »). Soit le '
+          'réseau est coupé, soit le navigateur bloque la demande (VPN, '
+          'bloqueur de pub, pare-feu). Vérifie la connexion, puis réessaie.',
+    );
+  }
+  if (erreur is http.ClientException ||
+      a([
+        'socketexception',
+        'failed host lookup',
+        'network is unreachable',
+        'connection refused',
+        'no address associated',
+      ])) {
+    return fait(
+      'réseau injoignable',
+      'Impossible de joindre Google (pas d’Internet, DNS ou réseau bloqué). '
+          'Vérifie la connexion internet, puis réessaie.',
+    );
+  }
+  return fait(
+    'erreur appli',
+    'Erreur inattendue dans l’appli (pas liée à ta connexion). Recopie la '
+        'ligne technique pour la signaler.',
+  );
+}
+
+/// Erreur lisible pour un échec imprévu hors des essais par modèle.
+ErreurGeminiLecon erreurInattendueGemini(Object erreur, {String apiKey = ''}) {
+  final echec = _echecInattendu(erreur, apiKey: apiKey);
+  return ErreurGeminiLecon(echec.message, details: echec.technique);
 }
 
 /// Envoie une demande et lit la réponse au fil de l'eau. La requête est
@@ -455,8 +570,11 @@ Future<TestModeleGemini> testerModeleGemini({
   ControleGemini? controle,
 }) async {
   final chrono = Stopwatch()..start();
-  TestModeleGemini resultat(EtatModeleGemini etat, String code) =>
-      TestModeleGemini(etat, code, DateTime.now(), chrono.elapsed);
+  TestModeleGemini resultat(
+    EtatModeleGemini etat,
+    String code, [
+    String? technique,
+  ]) => TestModeleGemini(etat, code, DateTime.now(), chrono.elapsed, technique);
   Future<({int statut, String corps})> envoyer(
     Map<String, dynamic>? reflexion,
   ) => _demander(
@@ -503,8 +621,9 @@ Future<TestModeleGemini> testerModeleGemini({
     rethrow;
   } on _Interrompu {
     return resultat(EtatModeleGemini.erreur, 'délai dépassé');
-  } catch (_) {
-    return resultat(EtatModeleGemini.erreur, 'pas de connexion');
+  } catch (e) {
+    final echec = _echecInattendu(e, apiKey: apiKey);
+    return resultat(EtatModeleGemini.erreur, echec.code, echec.technique);
   }
 }
 
@@ -1123,11 +1242,15 @@ Future<(String, String)> _appelerAvecRepliModele({
       echec.code == '404'
           ? 'Ce modèle n’est pas disponible pour cette clé (erreur 404).'
           : echec.message,
-      details: '$modeleUnique : ${echec.code} (${dureeLisible(duree)})',
+      details: _ligneEssai(modeleUnique, echec, duree),
     );
   }
   throw _erreurFinale(essais, modeleChoisi);
 }
+
+String _ligneEssai(String modele, _EchecEssai echec, Duration duree) =>
+    '$modele : ${echec.code} (${dureeLisible(duree)})'
+    '${echec.technique == null ? '' : '\n  ${echec.technique}'}';
 
 typedef _Essai = ({String modele, _EchecEssai echec, Duration duree});
 
@@ -1138,8 +1261,7 @@ Duration _plusCourt(Duration a, Duration b) => a < b ? a : b;
 ErreurGeminiLecon _erreurFinale(List<_Essai> essais, String? modeleChoisi) {
   if (essais.isEmpty) return const ErreurGeminiLecon(_messageDelaiGemini);
   final details = [
-    for (final e in essais)
-      '${e.modele} : ${e.echec.code} (${dureeLisible(e.duree)})',
+    for (final e in essais) _ligneEssai(e.modele, e.echec, e.duree),
   ].join('\n');
   var cause = essais.first.echec;
   for (final e in essais) {
@@ -1211,6 +1333,7 @@ Future<String> _appelerGemini({
           e.message,
           e.priorite,
           arret: e.arret,
+          technique: e.technique,
         )
       : e;
 
@@ -1246,14 +1369,13 @@ Future<String> _appelerGemini({
         5,
       ),
     });
-  } on _ReponseCoupee {
-    throw avecRefus(_echecCoupure);
-  } catch (_) {
+  } on _ReponseCoupee catch (e) {
+    throw avecRefus(_echecInattendu(e, apiKey: apiKey));
+  } catch (e) {
     throw avecRefus(
-      _EchecEssai(
-        'pas de connexion',
-        'Impossible de joindre Gemini. Vérifie la connexion internet.',
-        90,
+      _echecInattendu(
+        e,
+        apiKey: apiKey,
         // Après une longue attente, le modèle suivant garde sa chance.
         arret: chrono.elapsed < const Duration(seconds: 30),
       ),

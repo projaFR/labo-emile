@@ -306,9 +306,13 @@ class _ImportLeconViewState extends State<ImportLeconView> {
         _erreurGemini = e;
         _utilisationGemini = util;
       });
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
-      setState(() => _erreurPhoto = 'Erreur inattendue pendant la création.');
+      final inattendue = erreurInattendueGemini(e, apiKey: cle);
+      setState(() {
+        _erreurPhoto = inattendue.message;
+        _erreurGemini = inattendue;
+      });
     } finally {
       client.close();
       if (mounted) {

@@ -9,6 +9,20 @@ import 'attente_gemini.dart';
 
 String _deuxChiffres(int n) => n.toString().padLeft(2, '0');
 
+/// Cause d'une erreur sans code HTTP (les anciens codes restent « Erreur »).
+String _libelleErreur(String code) => switch (code) {
+  'réseau injoignable' =>
+    'Erreur : Google est injoignable (Internet, DNS ou réseau)',
+  'navigateur : failed to fetch' =>
+    'Erreur : le navigateur n’a pas pu joindre Google (réseau ou blocage)',
+  'réponse coupée' => 'Erreur : connexion coupée pendant la réponse',
+  'délai dépassé' => 'Erreur : délai dépassé',
+  'aucune réponse' => 'Erreur : aucune réponse (silence)',
+  'certificat' => 'Erreur : problème de certificat ou de sécurité',
+  'erreur appli' => 'Erreur inattendue de l’appli',
+  _ => 'Erreur',
+};
+
 /// Résultat d'un test en clair, avec sa date.
 String libelleTestModele(TestModeleGemini t) {
   final duree = t.duree;
@@ -18,7 +32,7 @@ String libelleTestModele(TestModeleGemini t) {
     EtatModeleGemini.quota when t.code == '402' =>
       'Crédit épuisé sur le compte de facturation lié à cette clé',
     EtatModeleGemini.quota => 'Quota épuisé ou payant pour toi',
-    EtatModeleGemini.erreur => 'Erreur',
+    EtatModeleGemini.erreur => _libelleErreur(t.code),
   };
   final d = t.date;
   return '$etat · testé le ${_deuxChiffres(d.day)}/${_deuxChiffres(d.month)} '
@@ -138,6 +152,8 @@ class _DialogueModelesGeminiState extends State<DialogueModelesGemini> {
                     ),
                     if (test.etat != EtatModeleGemini.disponible)
                       Text('code : ${test.code}', style: petit),
+                    if (test.technique != null)
+                      SelectableText(test.technique!, style: petit),
                   ],
                 ],
               ),
