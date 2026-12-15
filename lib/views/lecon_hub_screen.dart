@@ -6,6 +6,8 @@ import '../logic/trophees_logic.dart';
 import '../services/memoire_service.dart';
 import '../theme.dart';
 import '../widgets/badge_rond.dart';
+import '../widgets/route_rapide.dart';
+import 'reviser_lecon_view.dart';
 
 /// Page d'une leçon : titre, maîtrise, les 3 étapes en grosses cartes et le
 /// bouton « Faire toute la leçon ».
@@ -139,6 +141,38 @@ class _LeconHubScreenState extends State<LeconHubScreen> {
                 ],
                 const SizedBox(height: 12),
                 _BandeauBadgeLecon(badge: badge),
+                const SizedBox(height: 16),
+                ElevatedButton.icon(
+                  key: const ValueKey('bouton_reviser'),
+                  onPressed: questionsDeLecon(l).isEmpty
+                      ? null
+                      : () async {
+                          await Navigator.of(context).push(
+                            RouteRapide(
+                              builder: (_) => ReviserLeconView(
+                                lecon: l,
+                                memoire: widget.memoire == null
+                                    ? null
+                                    : () => widget.memoire!,
+                              ),
+                            ),
+                          );
+                          if (mounted) setState(() {});
+                        },
+                  icon: const Icon(Icons.replay, size: 30),
+                  style: ElevatedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(72),
+                    backgroundColor: Colors.deepOrange,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(36),
+                    ),
+                  ),
+                  label: const Text(
+                    'Réviser',
+                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                  ),
+                ),
                 const SizedBox(height: 16),
                 for (var i = 0; i < 3; i++)
                   _CarteEtape(

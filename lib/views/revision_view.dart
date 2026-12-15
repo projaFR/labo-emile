@@ -52,19 +52,6 @@ class _RevisionViewState extends State<RevisionView> {
     }
   }
 
-  /// Leçon réduite à la seule question à réviser (même titre : la mémoire
-  /// retrouve sa clé).
-  LessonModel _miniLecon(RefQuestion r) {
-    final l = r.lecon;
-    return LessonModel(
-      titre: l.titre,
-      astuces: r.type == TypeQuestion.astuce ? [l.astuces[r.index]] : const [],
-      exercices:
-          r.type == TypeQuestion.exercice ? [l.exercices[r.index]] : const [],
-      quiz: r.type == TypeQuestion.quiz ? [l.quiz[r.index]] : const [],
-    );
-  }
-
   Widget _message(String titre, String texte, {Widget? bas}) => Center(
     child: Padding(
       padding: const EdgeInsets.all(24),
@@ -129,41 +116,7 @@ class _RevisionViewState extends State<RevisionView> {
     }
 
     final r = qs[_i];
-    final mini = _miniLecon(r);
-    final cle = ValueKey('${r.cle}_$_i');
-    final Widget ecran;
-    final String etiquette;
-    switch (r.type) {
-      case TypeQuestion.astuce:
-        etiquette = '🃏 Astuce';
-        ecran = FlashcardsView(
-          key: cle,
-          lesson: mini,
-          onDiamondEarned: () {},
-          onLessonCompleted: () {},
-          surFin: _suite,
-        );
-      case TypeQuestion.exercice:
-        etiquette = '🎯 Exercice';
-        ecran = ExerciseView(
-          key: cle,
-          lesson: mini,
-          onSuccess: () {},
-          onFailure: () {},
-          onPerfectScore: () {},
-          surFin: _suite,
-        );
-      case TypeQuestion.quiz:
-        etiquette = '⏱️ Question';
-        ecran = QuizView(
-          key: cle,
-          lesson: mini,
-          onSuccess: (_) {},
-          onFailure: () {},
-          onPerfectQuiz: () {},
-          surFin: _suite,
-        );
-    }
+    final (ecran, etiquette) = ecranQuestionRevision(r, '_$_i', _suite);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -227,5 +180,67 @@ class _RevisionViewState extends State<RevisionView> {
         ),
       ),
     );
+  }
+}
+
+/// Leçon réduite à la seule question à réviser (même titre : la mémoire
+/// retrouve sa clé).
+LessonModel miniLeconRevision(RefQuestion r) {
+  final l = r.lecon;
+  return LessonModel(
+    titre: l.titre,
+    astuces: r.type == TypeQuestion.astuce ? [l.astuces[r.index]] : const [],
+    exercices: r.type == TypeQuestion.exercice
+        ? [l.exercices[r.index]]
+        : const [],
+    quiz: r.type == TypeQuestion.quiz ? [l.quiz[r.index]] : const [],
+  );
+}
+
+/// Écran d'une seule question (cartes, exercice ou quiz) et son étiquette.
+/// Les réponses comptent dans la mémoire comme d'habitude.
+(Widget, String) ecranQuestionRevision(
+  RefQuestion r,
+  String suffixeCle,
+  VoidCallback surFin,
+) {
+  final mini = miniLeconRevision(r);
+  final cle = ValueKey('${r.cle}$suffixeCle');
+  switch (r.type) {
+    case TypeQuestion.astuce:
+      return (
+        FlashcardsView(
+          key: cle,
+          lesson: mini,
+          onDiamondEarned: () {},
+          onLessonCompleted: () {},
+          surFin: surFin,
+        ),
+        '🃏 Astuce',
+      );
+    case TypeQuestion.exercice:
+      return (
+        ExerciseView(
+          key: cle,
+          lesson: mini,
+          onSuccess: () {},
+          onFailure: () {},
+          onPerfectScore: () {},
+          surFin: surFin,
+        ),
+        '🎯 Exercice',
+      );
+    case TypeQuestion.quiz:
+      return (
+        QuizView(
+          key: cle,
+          lesson: mini,
+          onSuccess: (_) {},
+          onFailure: () {},
+          onPerfectQuiz: () {},
+          surFin: surFin,
+        ),
+        '⏱️ Question',
+      );
   }
 }

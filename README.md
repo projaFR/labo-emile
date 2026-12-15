@@ -1,10 +1,14 @@
-# 🔬 Labo d'Émile — version 2.0.43
+# 🔬 Labo d'Émile — version 2.0.44
 
 Application éducative Flutter (vraie appli Android `fr.thibaut.laboemile`, et PWA web) pour enfants, conçue pour apprendre en s'amusant grâce à un système de leçons injectées par l'IA.
 
 ---
 
 ## 📱 Fonctionnalités
+
+### Bouton « Réviser » dans chaque leçon (2.0.44)
+- Gros bouton orange sur la page de la leçon : une manche de **8 questions de cette leçon**, choisies par l'appli (d'abord ce qui a été raté, puis ce qui n'a jamais été vu, puis ce qui est le plus en retard), sans doublon, sans chrono. Les réponses comptent dans la mémoire comme d'habitude.
+- Bilan simple (« x bonnes réponses sur 8 »), puis « Encore 8 ! » (reprend d'abord les questions pas encore revues dans la séance) ou « J'arrête ». Leçon de moins de 8 questions : manche plus courte. Rien de nouveau n'est mémorisé ni synchronisé. La Révision du jour reste en place. Dictées : inchangées. Code : `lib/logic/reviser_lecon_logic.dart`, `lib/views/reviser_lecon_view.dart`.
 
 ### Dictée : découpage et « J'arrête là » (2.0.43)
 - Groupes dictés coupés de préférence **entre le sujet et le verbe** (« Le jeune pharaon / repose dans un grand sarcophage »), le verbe restant avec son complément. Verbes reconnus par une liste fermée (`lib/logic/dictee_groupes.dart`).
