@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../widgets/texte_maths_widget.dart';
 import '../logic/accueil_logic.dart';
+import '../logic/dictee_bilan.dart';
 import '../logic/dictee_chemin.dart';
 import '../logic/dictee_logic.dart';
 import '../logic/dictee_medailles_logic.dart';
@@ -51,6 +52,13 @@ class DicteeHubScreen extends StatefulWidget {
   /// Étapes du chemin déjà faites (état local de l'appareil).
   final Set<EtapeChemin> Function()? cheminFait;
 
+  /// Le texte bilan de cette feuille (null : aucun). Émile ne voit l'étape 5
+  /// que s'il est VALIDÉ.
+  final BilanDictee? Function()? bilan;
+
+  /// Ouvre la relecture du bilan (le code parent est demandé avant).
+  final Future<void> Function()? relireBilan;
+
   const DicteeHubScreen({
     super.key,
     required this.lecon,
@@ -68,6 +76,8 @@ class DicteeHubScreen extends StatefulWidget {
     this.classer,
     this.lancerEtape,
     this.cheminFait,
+    this.bilan,
+    this.relireBilan,
   });
 
   @override
@@ -103,14 +113,20 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
     Set<EtapeChemin> faites,
     EtapeChemin? conseillee,
   ) {
-    final ouvrable = peutOuvrir(e, d);
+    final bilan = widget.bilan?.call();
+    final ouvrable = peutOuvrir(e, bilan);
     final fait = faites.contains(e);
     final sousTitre = switch (e) {
       EtapeChemin.decouvrir => 'Je regarde, je cache, j\'écris, je vérifie',
       EtapeChemin.dicteeMots => 'Je dis le mot, tu l\'écris sur ton cahier',
       EtapeChemin.dicteePhrases => 'Phrases dictées par petits groupes',
       EtapeChemin.chasse => 'Facultatif : trouve les fautes cachées',
-      EtapeChemin.bilan => 'Bientôt : un texte jamais vu, comme à l\'école',
+      EtapeChemin.bilan =>
+        bilanDisponible(bilan)
+            ? 'Un texte jamais vu, comme à l\'école, dicté par petits groupes'
+            : bilan != null
+            ? 'Papa doit le relire d\'abord'
+            : 'Bientôt : un texte jamais vu, comme à l\'école',
     };
     return Card(
       key: Key('etape_${e.name}'),
@@ -137,6 +153,32 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                 await widget.lancerEtape!(e);
                 if (mounted) setState(() {});
               },
+      ),
+    );
+  }
+
+  /// Pour Papa (code parent) : fabriquer, relire et valider le texte bilan.
+  Widget _cartePapaBilan(BilanDictee? b) {
+    final sousTitre = b == null
+        ? 'Pas encore de texte : fabriquer avec Gemini ou l\'écrire'
+        : b.valide
+        ? '✅ Validé : Émile voit la dictée bilan'
+        : '⚠️ À relire et à valider (Émile ne la voit pas)';
+    return Card(
+      key: const Key('carte_bilan_papa'),
+      color: b != null && !b.valide ? Colors.orange.shade50 : null,
+      child: ListTile(
+        leading: const Text('🔒', style: TextStyle(fontSize: 24)),
+        title: const Text(
+          'Papa : dictée bilan',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        subtitle: Text(sousTitre),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () async {
+          await widget.relireBilan!();
+          if (mounted) setState(() {});
+        },
       ),
     );
   }
@@ -276,21 +318,21 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                     1,
                     d,
                     faites,
-                    etapeConseillee(faites, d),
+                    etapeConseillee(faites, widget.bilan?.call()),
                   ),
                   _carteEtape(
                     EtapeChemin.dicteeMots,
                     2,
                     d,
                     faites,
-                    etapeConseillee(faites, d),
+                    etapeConseillee(faites, widget.bilan?.call()),
                   ),
                   _carteEtape(
                     EtapeChemin.dicteePhrases,
                     3,
                     d,
                     faites,
-                    etapeConseillee(faites, d),
+                    etapeConseillee(faites, widget.bilan?.call()),
                   ),
                 ],
                 if (surCahier && !chemin)
@@ -385,8 +427,10 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                     5,
                     d,
                     faites,
-                    etapeConseillee(faites, d),
+                    etapeConseillee(faites, widget.bilan?.call()),
                   ),
+                if (chemin && widget.relireBilan != null)
+                  _cartePapaBilan(widget.bilan?.call()),
                 if (!surCahier)
                   for (final a in activitesDisponibles(d))
                     Padding(

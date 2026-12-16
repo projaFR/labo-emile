@@ -67,6 +67,10 @@ enum ModeCahier {
 
   /// La dictée de mots : la voix dit le mot, il l'écrit, puis correction.
   motsDictes,
+
+  /// La dictée bilan (étape 5) : texte inédit validé par Papa, dicté par
+  /// groupes puis corrigé comme la dictée de phrases (sans étoile ni mot rouge).
+  bilan,
 }
 
 /// Déroulé d'une séance de dictée sur cahier.
@@ -444,6 +448,7 @@ String cleRepriseDictee(String titre, {ModeCahier mode = ModeCahier.complet}) =>
       ModeCahier.complet => 'dictee_reprise_$titre',
       ModeCahier.decouverte => 'dictee_reprise_decouverte_$titre',
       ModeCahier.motsDictes => 'dictee_reprise_mots_$titre',
+      ModeCahier.bilan => 'dictee_reprise_bilan_$titre',
     };
 
 /// Où Émile s'est arrêté, et ce qu'il a déjà raté.

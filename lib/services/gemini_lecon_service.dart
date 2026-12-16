@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../logic/dictee_bilan.dart';
 import '../logic/dictee_logic.dart';
 import '../logic/texte_maths.dart';
 import '../logic/lecon_json_logic.dart';
@@ -865,6 +866,128 @@ Future<CompletionDictee> completerPhrasesDictee({
     if (client == null) c.close();
   }
   return (ajoutees: ajoutees, erreur: erreur, appelEchoue: appelEchoue);
+}
+
+/// Consigne donnée à Gemini pour le texte de la dictée bilan.
+const String kPromptSystemeGeminiBilan = '''
+Tu es un professeur des écoles. Tu écris le texte d'une dictée bilan pour un élève de CE2 : un texte INÉDIT, que l'élève n'a jamais vu.
+Règles strictes :
+- Réponds UNIQUEMENT avec un objet JSON valide : {"texte": "..."}.
+- Le texte fait exactement 4 phrases LONGUES (environ 15 mots chacune), soit environ 60 mots en tout.
+- Emploie TOUS les mots de la liste donnée, chacun au moins une fois, écrits comme dans la liste (on peut accorder un nom ou un adjectif, ou conjuguer un verbe). Une expression figée se recopie telle quelle.
+- Le texte raconte une petite histoire ou décrit un lieu, avec un sens suivi du début à la fin, et ne ressemble à aucune phrase déjà écrite.
+- Vocabulaire et grammaire de CE1/CE2 : pas de mot rare ni de tournure compliquée. Hors des mots de la liste, n'emploie que des mots simples.
+- Ponctuation soignée : chaque phrase se termine par un point, avec quelques virgules qui aident à la dicter par groupes de sens.
+- Orthographe irréprochable : l'enfant apprendra exactement ce que tu écris.
+''';
+
+String _demandeBilan(
+  DicteeModel d, {
+  List<String> aReprendre = const [],
+  String? precedent,
+}) => [
+  'Le texte est en français.',
+  if (d.regle.trim().isNotEmpty) 'Règle de la semaine : ${d.regle.trim()}',
+  'Mots de la liste à employer :',
+  for (final m in d.mots)
+    if (m.mot.trim().isNotEmpty) '- ${m.mot.trim()}',
+  if (phrasesBilan(d).isNotEmpty) ...[
+    'Phrases déjà vues en dictée (n\'en reprends aucune) :',
+    for (final p in phrasesBilan(d)) '- $p',
+  ],
+  if (precedent != null) ...[
+    'Ta proposition précédente ne convenait pas :',
+    precedent,
+    'Recommence avec un autre texte : exactement 4 phrases longues, environ 60 mots'
+        '${aReprendre.isEmpty ? '' : ', en employant bien ces mots : ${aReprendre.join(', ')}'}.',
+  ],
+].join('\n');
+
+/// Résultat de la fabrication du texte bilan : le texte (même imparfait, c'est
+/// Papa qui relit) ou l'erreur, jamais une exception.
+typedef FabricationBilan = ({String? texte, ErreurGeminiLecon? erreur});
+
+/// Demande à Gemini le texte de la dictée bilan de [dictee] : une demande, puis
+/// UNE relance au plus si le contrôle du code (4 phrases, environ 60 mots, mots
+/// de la liste présents) trouve un problème. Garde le meilleur des deux essais.
+/// Ne lève jamais d'exception : une panne ne bloque ni l'import ni l'appli.
+Future<FabricationBilan> fabriquerTexteBilan({
+  required String apiKey,
+  required DicteeModel dictee,
+  String? modelePrefere,
+  Set<String> modelesEnQuota = const {},
+  http.Client? client,
+  Duration timeout = kDelaiCompletionGemini,
+  Duration delaiParEssai = kDelaiEssaiGemini,
+  Duration delaiSilence = kSilenceMaxGemini,
+  ControleGemini? controle,
+  void Function(int jetons)? surUtilisation,
+}) async {
+  final c = client ?? http.Client();
+  final temps = Stopwatch()..start();
+  final pref = modelePrefere?.trim() ?? '';
+  String? meilleur;
+  var scoreMeilleur = 1 << 30;
+  ErreurGeminiLecon? erreur;
+  String? premier;
+  try {
+    String? precedent;
+    var manquants = <String>[];
+    for (var i = 0; i < 2; i++) {
+      final (texte, modele) = await _appelerAvecRepliModele(
+        client: c,
+        apiKey: apiKey.trim(),
+        systeme: kPromptSystemeGeminiBilan,
+        contents: [
+          {
+            'role': 'user',
+            'parts': [
+              {
+                'text': _demandeBilan(
+                  dictee,
+                  aReprendre: manquants,
+                  precedent: precedent,
+                ),
+              },
+            ],
+          },
+        ],
+        modeleChoisi: pref.isEmpty ? null : pref,
+        premier: premier,
+        modelesEnQuota: modelesEnQuota,
+        chrono: temps,
+        delaiTotal: timeout,
+        delaiParEssai: delaiParEssai,
+        delaiSilence: delaiSilence,
+        controle: controle,
+        surUtilisation: surUtilisation,
+      );
+      premier = modele;
+      final t = lireTexteBilan(texte);
+      if (t == null) {
+        erreur = const ErreurGeminiLecon('Réponse de Gemini illisible.');
+        continue;
+      }
+      erreur = null;
+      final r = controlerBilan(dictee, t);
+      final score =
+          (r.phrasesOk ? 0 : 1) + (r.longueurOk ? 0 : 1) + r.manquants.length;
+      if (score < scoreMeilleur) {
+        meilleur = t;
+        scoreMeilleur = score;
+      }
+      if (r.ok) break;
+      precedent = t;
+      manquants = r.manquants;
+    }
+  } on ErreurGeminiLecon catch (e) {
+    erreur = e;
+  } catch (_) {
+    erreur = const ErreurGeminiLecon('Impossible de fabriquer le texte bilan.');
+  } finally {
+    if (client == null) c.close();
+  }
+  return (texte: meilleur, erreur: meilleur == null ? erreur : null);
 }
 
 /// Envoie les [photos] à Gemini et renvoie la leçon validée prête à importer.

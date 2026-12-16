@@ -6,7 +6,8 @@
 ///  2. Dictée de mots (la voix dit le mot, il l'écrit, puis correction) ;
 ///  3. Dictée de phrases (par groupes, puis correction) ;
 ///  4. Chasse aux fautes (facultative) ;
-///  5. Dictée bilan (fabriquée plus tard : « bientôt » tant qu'elle manque).
+///  5. Dictée bilan (texte relu et validé par Papa, voir `dictee_bilan.dart` ;
+///     « bientôt » tant qu'il n'est pas validé).
 ///
 /// La progression du chemin reste LOCALE à l'appareil (aucun champ synchronisé).
 library;
@@ -15,6 +16,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import '../models/lesson_model.dart';
+import 'dictee_bilan.dart';
 import 'dictee_cahier_logic.dart';
 
 enum EtapeChemin {
@@ -33,18 +35,19 @@ enum EtapeChemin {
 }
 
 /// La dictée bilan est fabriquée une seule fois, puis relue par Papa. Tant
-/// qu'elle n'existe pas, l'étape affiche « bientôt » (branchée en M2).
-bool bilanDisponible(DicteeModel d) => false;
+/// qu'elle n'existe pas ou n'est pas VALIDÉE, Émile ne la voit pas (`null` :
+/// pas de bilan, le chemin s'arrête à l'étape 3).
+bool bilanDisponible(BilanDictee? bilan) => bilanVisibleEmile(bilan);
 
-/// Une étape s'ouvre toujours, sauf le bilan tant qu'il n'est pas fabriqué.
+/// Une étape s'ouvre toujours, sauf le bilan tant qu'il n'est pas validé.
 /// Jamais verrouillée par l'ordre ni par une étape manquée.
-bool peutOuvrir(EtapeChemin e, DicteeModel d) =>
-    e != EtapeChemin.bilan || bilanDisponible(d);
+bool peutOuvrir(EtapeChemin e, BilanDictee? bilan) =>
+    e != EtapeChemin.bilan || bilanDisponible(bilan);
 
 /// L'étape conseillée maintenant : la première pas faite, dans l'ordre. La
 /// chasse (facultative) passe après le bilan quand il existe. Null : tout est
 /// fait (ou le chemin s'arrête là).
-EtapeChemin? etapeConseillee(Set<EtapeChemin> faites, DicteeModel d) {
+EtapeChemin? etapeConseillee(Set<EtapeChemin> faites, BilanDictee? bilan) {
   for (final e in const [
     EtapeChemin.decouvrir,
     EtapeChemin.dicteeMots,
@@ -52,7 +55,7 @@ EtapeChemin? etapeConseillee(Set<EtapeChemin> faites, DicteeModel d) {
   ]) {
     if (!faites.contains(e)) return e;
   }
-  if (bilanDisponible(d) && !faites.contains(EtapeChemin.bilan)) {
+  if (bilanDisponible(bilan) && !faites.contains(EtapeChemin.bilan)) {
     return EtapeChemin.bilan;
   }
   if (!faites.contains(EtapeChemin.chasse)) return EtapeChemin.chasse;
@@ -87,6 +90,7 @@ EtapeChemin etapeDuMode(ModeCahier mode) => switch (mode) {
   ModeCahier.decouverte => EtapeChemin.decouvrir,
   ModeCahier.motsDictes => EtapeChemin.dicteeMots,
   ModeCahier.complet => EtapeChemin.dicteePhrases,
+  ModeCahier.bilan => EtapeChemin.bilan,
 };
 
 // ── Les mots de la feuille ──────────────────────────────────────────────────
@@ -122,7 +126,8 @@ List<MotDictee> motsPourDicteeDeMots(DicteeModel d, String titre) {
 /// la reprise si la feuille change.
 List<String> textesDuMode(DicteeModel d, String titre, ModeCahier mode) =>
     switch (mode) {
-      ModeCahier.complet => phrasesDeLaDictee(d),
+      // Bilan : [d] porte déjà les phrases du texte validé.
+      ModeCahier.complet || ModeCahier.bilan => phrasesDeLaDictee(d),
       ModeCahier.decouverte => [for (final m in motsDeLaFeuille(d)) m.mot],
       ModeCahier.motsDictes => [
         for (final m in motsPourDicteeDeMots(d, titre)) m.mot.trim(),

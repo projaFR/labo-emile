@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -8,6 +10,7 @@ import '../logic/texte_maths.dart';
 import '../logic/trophees_logic.dart';
 import '../models/lesson_model.dart';
 import '../services/choisir_photo.dart';
+import '../services/dictee_bilan_service.dart';
 import '../services/gemini_key_store.dart';
 import '../services/gemini_lecon_service.dart';
 import '../services/gemini_quota_store.dart';
@@ -378,6 +381,19 @@ class _ImportLeconViewState extends State<ImportLeconView> {
     }
     if (!mounted) return;
     widget.onLessonImported(matiere, lecon);
+    // Dictée de français : le texte bilan est fabriqué UNE fois, en
+    // arrière-plan (jamais bloquant). Il reste « à relire » jusqu'à la
+    // validation de Papa.
+    final d = lecon.dictee;
+    if (d != null) {
+      unawaited(
+        fabriquerBilanALImport(
+          lecon.titre,
+          d,
+          nouveauClient: widget.nouveauClient,
+        ),
+      );
+    }
     Navigator.pop(context);
   }
 

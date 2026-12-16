@@ -112,14 +112,14 @@ void main() {
   group('le chemin : rien de verrouillé', () {
     test('toutes les étapes s\'ouvrent, sauf le bilan pas encore fabriqué', () {
       for (final e in EtapeChemin.values) {
-        expect(peutOuvrir(e, _dictee), e != EtapeChemin.bilan, reason: e.name);
+        expect(peutOuvrir(e, null), e != EtapeChemin.bilan, reason: e.name);
       }
     });
 
     test('ordre conseillé, mais sauter une étape ne bloque rien', () {
-      expect(etapeConseillee({}, _dictee), EtapeChemin.decouvrir);
+      expect(etapeConseillee({}, null), EtapeChemin.decouvrir);
       expect(
-        etapeConseillee({EtapeChemin.decouvrir}, _dictee),
+        etapeConseillee({EtapeChemin.decouvrir}, null),
         EtapeChemin.dicteeMots,
       );
       // Il a fait la 3 sans la 2 : la 2 reste conseillée, la 3 reste faite.
@@ -127,7 +127,7 @@ void main() {
         etapeConseillee({
           EtapeChemin.decouvrir,
           EtapeChemin.dicteePhrases,
-        }, _dictee),
+        }, null),
         EtapeChemin.dicteeMots,
       );
       // Sans bilan, après l'étape 3 reste la chasse (facultative), puis rien.
@@ -136,8 +136,8 @@ void main() {
         EtapeChemin.dicteeMots,
         EtapeChemin.dicteePhrases,
       };
-      expect(etapeConseillee(trois, _dictee), EtapeChemin.chasse);
-      expect(etapeConseillee({...trois, EtapeChemin.chasse}, _dictee), isNull);
+      expect(etapeConseillee(trois, null), EtapeChemin.chasse);
+      expect(etapeConseillee({...trois, EtapeChemin.chasse}, null), isNull);
       expect(EtapeChemin.chasse.facultative, isTrue);
       expect(EtapeChemin.dicteeMots.facultative, isFalse);
     });

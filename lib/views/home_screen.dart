@@ -9,6 +9,7 @@ import '../logic/ce_soir_logic.dart';
 import '../logic/anglais_fautes_logic.dart';
 import '../logic/chasse_fautes_logic.dart';
 import '../logic/chasse_jeu_logic.dart';
+import '../logic/dictee_bilan.dart';
 import '../logic/dictee_cahier_logic.dart';
 import '../logic/dictee_chemin.dart';
 import '../logic/dictee_medailles_logic.dart';
@@ -37,6 +38,7 @@ import '../widgets/dialogue_maj.dart';
 import '../widgets/route_rapide.dart';
 import 'aujourdhui_view.dart';
 import 'chasse_fautes_screen.dart';
+import 'dictee_bilan_view.dart';
 import 'dictee_cahier_screen.dart';
 import 'dictee_edition_view.dart';
 import 'dictee_hub_screen.dart';
@@ -767,6 +769,10 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? null
                             : (e) => _lancerEtapeChemin(r, e),
                         cheminFait: () => _cheminDe(r.lecon.titre),
+                        bilan: () => _bilanDe(r.lecon),
+                        relireBilan: r.lecon.dictee!.langue == 'en'
+                            ? null
+                            : () => _relireBilan(r),
                         lancerChasse: (n) => _lancerChasse(r, n),
                         niveau2Debloque: () =>
                             _prefs?.getBool(cleChasseNiveau2(r.lecon.titre)) ??
@@ -848,8 +854,14 @@ class _HomeScreenState extends State<HomeScreen> {
     LeconRef r, {
     ModeCahier mode = ModeCahier.complet,
   }) async {
-    final d = r.lecon.dictee!;
+    var d = r.lecon.dictee!;
     final titre = r.lecon.titre;
+    if (mode == ModeCahier.bilan) {
+      // Jamais sans validation de Papa : le texte validé remplace les phrases.
+      final b = _bilanDe(r.lecon);
+      if (!bilanDisponible(b)) return;
+      d = d.copyWith(phrases: phrasesDuBilan(b!.texte));
+    }
     if (_navParcours) return;
     _navParcours = true;
     // Dictée de français arrêtée un autre jour (oubliée si le texte a changé).
@@ -926,8 +938,41 @@ class _HomeScreenState extends State<HomeScreen> {
       case EtapeChemin.chasse:
         return _lancerChasse(r, 1);
       case EtapeChemin.bilan:
-        return Future.value(); // pas encore fabriquée
+        return _lancerDicteeCahier(r, mode: ModeCahier.bilan);
     }
+  }
+
+  // ── Dictée bilan : texte local, à relire puis validé par Papa ───────────
+  BilanDictee? _bilanDe(LessonModel l) {
+    final d = l.dictee;
+    if (d == null) return null;
+    return bilanActuel(_prefs?.getString(cleBilanDictee(l.titre)), d);
+  }
+
+  Future<void> _relireBilan(LeconRef r) async {
+    final ok = await demanderCodeParent(context);
+    if (!ok || !mounted) return;
+    final prefs = _prefs ?? await SharedPreferences.getInstance();
+    final titre = r.lecon.titre;
+    final d = r.lecon.dictee!;
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => DicteeBilanView(
+          titre: titre,
+          dictee: d,
+          depart: _bilanDe(r.lecon),
+          enregistrer: (b) async {
+            if (b == null) {
+              await prefs.remove(cleBilanDictee(titre));
+            } else {
+              await prefs.setString(cleBilanDictee(titre), b.ecrire());
+            }
+          },
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
   }
 
   Future<void> _enregistrerMotsRouges(

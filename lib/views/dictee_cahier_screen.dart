@@ -139,6 +139,13 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
         motsPourDicteeDeMots(widget.dictee, widget.titre),
         reprise: reprise,
       ),
+      // Bilan : le texte validé (déjà dans widget.dictee.phrases), sans mots
+      // difficiles ni précisions : on dicte directement, par groupes.
+      ModeCahier.bilan => SeanceCahier(
+        motsPieges: const [],
+        phrases: phrasesDeLaDictee(widget.dictee),
+        reprise: reprise,
+      ),
       ModeCahier.complet => SeanceCahier(
         motsPieges: widget.motsPieges,
         phrases: phrasesDeLaDictee(widget.dictee),
@@ -496,6 +503,7 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
               ModeCahier.decouverte => 'Découvrir les mots',
               ModeCahier.motsDictes => 'Dictée de mots',
               ModeCahier.complet => 'Dictée sur cahier',
+              ModeCahier.bilan => 'Dictée bilan',
             };
     }
     if (_anglais) {
@@ -644,6 +652,9 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
                 'Je dis un mot, tu l\'écris à la main, puis tu te corriges.',
               ModeCahier.complet =>
                 'Je dicte, tu écris à la main, puis tu te corriges.',
+              ModeCahier.bilan =>
+                'Un texte jamais vu : je dicte par petits groupes, tu écris à '
+                    'la main, puis tu te corriges.',
             },
       taille: 17,
     ),
