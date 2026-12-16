@@ -13,6 +13,7 @@ import '../services/sound_service.dart';
 import '../services/voix.dart';
 import '../theme.dart';
 import '../widgets/confetti_couche.dart';
+import '../services/ecran_allume.dart';
 
 /// Une séance de dictée : découvrir (regarder, cacher, écrire, vérifier),
 /// dictée de mots ou dictée bilan blanche.
@@ -101,6 +102,7 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
   @override
   void initState() {
     super.initState();
+    EcranAllume.garder();
     widget.voix.verifier(widget.dictee.langue).then((e) {
       if (mounted) setState(() => _etatVoix = e);
     });
@@ -111,6 +113,7 @@ class _DicteeSeanceScreenState extends State<DicteeSeanceScreen> {
     unawaited(widget.voix.arreter());
     _champ.dispose();
     _focus.dispose();
+    EcranAllume.relacher();
     super.dispose();
   }
 

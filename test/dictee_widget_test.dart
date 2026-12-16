@@ -102,14 +102,12 @@ void main() {
     }
     expect(mots, 8);
 
-    // 2. La dictée : tout le texte lu une fois, puis par groupes ; jamais écrit.
+    // 2. La dictée : jamais lue en entier, seulement par groupes ; jamais écrite.
     final phrases = dicteeSintra().phrases;
+    expect(find.byKey(const Key('cahier_ecouter_texte')), findsNothing);
     expect(find.byKey(const Key('cahier_commencer_dictee')), findsNothing);
-    await tester.tap(find.byKey(const Key('cahier_ecouter_texte')));
-    await tester.pumpAndSettle();
-    expect(voix.lus.last, phrases.join(' '));
-    await tester.tap(find.byKey(const Key('cahier_commencer_dictee')));
-    await tester.pumpAndSettle();
+    expect(voix.lus.last, isNot(phrases.join(' ')));
+    expect(voix.lus.last.split(' ').length, lessThan(9));
     var groupes = 0;
     while (find.byKey(const Key('cahier_suivant')).evaluate().isNotEmpty) {
       expect(find.byType(TextField), findsNothing);
@@ -245,12 +243,12 @@ void main() {
     await tester.tap(find.text('Toutes les activités'));
     await tester.pumpAndSettle();
     // Page de la dictée : une seule séance, sur cahier, sans clavier.
-    expect(find.byKey(const Key('activite_cahier')), findsOneWidget);
+    expect(find.byKey(const Key('etape_dicteePhrases')), findsOneWidget);
     expect(find.byKey(const Key('activite_mots')), findsNothing);
     expect(find.byKey(const Key('activite_bilan')), findsNothing);
     expect(find.byKey(const Key('carte_chasse')), findsOneWidget);
     expect(find.textContaining('☆ chasse aux fautes'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('activite_cahier')));
+    await tester.tap(find.byKey(const Key('etape_dicteePhrases')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('cahier_commencer')));
     await tester.pumpAndSettle();
@@ -264,10 +262,6 @@ void main() {
       await tester.pumpAndSettle();
     }
     expect(find.textContaining('Pas de voix française'), findsOneWidget);
-    final ecouter = tester.widget<ElevatedButton>(
-      find.byKey(const Key('cahier_ecouter_texte')),
-    );
-    expect(ecouter.onPressed, isNull);
     expect(voix.lus, isEmpty);
     await _fermer(tester);
   });

@@ -12,6 +12,7 @@ import '../services/sound_service.dart';
 import '../theme.dart';
 import '../widgets/confetti_couche.dart';
 import '../widgets/pave_maths.dart';
+import '../services/ecran_allume.dart';
 
 /// Séance d'entraînement aux tables de multiplication (pavé numérique intégré +
 /// clavier physique, 2 essais avec indice, chrono facultatif sans pénalité).
@@ -67,6 +68,7 @@ class _TablesSeanceScreenState extends State<TablesSeanceScreen> {
   @override
   void initState() {
     super.initState();
+    EcranAllume.garder();
     if (widget.questions.isNotEmpty) {
       _demarrerQuestion();
     } else {
@@ -78,6 +80,7 @@ class _TablesSeanceScreenState extends State<TablesSeanceScreen> {
   void dispose() {
     _timer?.cancel();
     _clavierFocus.dispose();
+    EcranAllume.relacher();
     super.dispose();
   }
 

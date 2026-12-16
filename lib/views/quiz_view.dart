@@ -13,6 +13,7 @@ import '../services/ordre_seance_service.dart';
 import '../services/questions_masquees_service.dart';
 import '../services/settings_service.dart';
 import '../services/sound_service.dart';
+import '../services/ecran_allume.dart';
 
 class QuizView extends StatefulWidget {
   final LessonModel lesson;
@@ -64,6 +65,7 @@ class _QuizViewState extends State<QuizView> {
   @override
   void initState() {
     super.initState();
+    EcranAllume.garder();
     _limit = widget.surFin != null ? 0 : SettingsService().chronoSecondes;
     _manche = MancheQuiz(_limit);
     _shuffleQuiz();
@@ -110,6 +112,7 @@ class _QuizViewState extends State<QuizView> {
   @override
   void dispose() {
     _timer?.cancel();
+    EcranAllume.relacher();
     super.dispose();
   }
 

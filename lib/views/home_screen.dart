@@ -10,6 +10,7 @@ import '../logic/anglais_fautes_logic.dart';
 import '../logic/chasse_fautes_logic.dart';
 import '../logic/chasse_jeu_logic.dart';
 import '../logic/dictee_cahier_logic.dart';
+import '../logic/dictee_chemin.dart';
 import '../logic/dictee_medailles_logic.dart';
 import '../logic/dictee_logic.dart';
 import '../logic/edition_logic.dart';
@@ -762,6 +763,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         vus: () => _motsVus[r.lecon.titre] ?? const {},
                         lancer: (_) => _lancerDicteeCahier(r),
                         lancerCahier: () => _lancerDicteeCahier(r),
+                        lancerEtape: r.lecon.dictee!.langue == 'en'
+                            ? null
+                            : (e) => _lancerEtapeChemin(r, e),
+                        cheminFait: () => _cheminDe(r.lecon.titre),
                         lancerChasse: (n) => _lancerChasse(r, n),
                         niveau2Debloque: () =>
                             _prefs?.getBool(cleChasseNiveau2(r.lecon.titre)) ??
@@ -839,14 +844,18 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Sur cahier (dictée et English test) : Émile écrit à la main. Les
   /// mots rouges sont gardés sur l'appareil (`dictee_rouges_<titre>`).
-  Future<void> _lancerDicteeCahier(LeconRef r) async {
+  Future<void> _lancerDicteeCahier(
+    LeconRef r, {
+    ModeCahier mode = ModeCahier.complet,
+  }) async {
     final d = r.lecon.dictee!;
     final titre = r.lecon.titre;
     if (_navParcours) return;
     _navParcours = true;
     // Dictée de français arrêtée un autre jour (oubliée si le texte a changé).
-    final cle = cleRepriseDictee(titre);
-    final phrases = phrasesDeLaDictee(d);
+    // La sauvegarde se fait à chaque pas, sur l'appareil seulement.
+    final cle = cleRepriseDictee(titre, mode: mode);
+    final phrases = textesDuMode(d, titre, mode);
     final reprise = d.langue == 'en'
         ? null
         : RepriseDictee.lire(_prefs?.getString(cle), phrases);
@@ -860,15 +869,26 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => DicteeCahierScreen(
           dictee: d,
           titre: titre,
-          motsPieges: motsPiegesDeLaDictee(d, _memoire),
+          mode: mode,
+          motsPieges: mode == ModeCahier.decouverte
+              ? motsDeLaFeuille(d)
+              : motsPiegesDeLaDictee(d, _memoire),
           voix: _voix,
           etoilesAvant: _etoilesDe(titre),
           medaillesAvant: _medaillesDe(titre),
           medaillesFin: (etoiles) => _majMedailles(titre, etoiles: etoiles),
           onPapaVerifie: (rouges) => _papaVerifie(titre, rouges),
-          onEtoile: (i) => _unlockLessonStar(titre, i),
-          onRouges: (rouges, difficiles) =>
-              _enregistrerMotsRouges(titre, rouges, difficiles),
+          // Étoiles et mots rouges : inchangés (la dictée de phrases seule).
+          // Les deux nouvelles étapes n'enregistrent que le chemin (local).
+          onEtoile: (i) {
+            if (mode == ModeCahier.complet) _unlockLessonStar(titre, i);
+          },
+          onEtapeFinie: (_) => _marquerChemin(titre, etapeDuMode(mode)),
+          onRouges: (rouges, difficiles) {
+            if (mode == ModeCahier.complet) {
+              _enregistrerMotsRouges(titre, rouges, difficiles);
+            }
+          },
           onChasse: (chasse, rouges) =>
               _enregistrerChasse(titre, chasse, rouges),
           reprise: reprise,
@@ -880,6 +900,34 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     _navParcours = false;
     if (mounted) setState(() {});
+  }
+
+  // ── Le chemin de la dictée (progression locale, rien de synchronisé) ─────
+  Set<EtapeChemin> _cheminDe(String titre) =>
+      lireChemin(_prefs?.getString(cleCheminDictee(titre)));
+
+  Future<void> _marquerChemin(String titre, EtapeChemin etape) async {
+    final prefs = _prefs ?? await SharedPreferences.getInstance();
+    final fait = lireChemin(prefs.getString(cleCheminDictee(titre)))
+      ..add(etape);
+    await prefs.setString(cleCheminDictee(titre), ecrireChemin(fait));
+    if (mounted) setState(() {});
+  }
+
+  /// Ouvre une étape du chemin : toutes s'ouvrent, dans n'importe quel ordre.
+  Future<void> _lancerEtapeChemin(LeconRef r, EtapeChemin e) {
+    switch (e) {
+      case EtapeChemin.decouvrir:
+        return _lancerDicteeCahier(r, mode: ModeCahier.decouverte);
+      case EtapeChemin.dicteeMots:
+        return _lancerDicteeCahier(r, mode: ModeCahier.motsDictes);
+      case EtapeChemin.dicteePhrases:
+        return _lancerDicteeCahier(r);
+      case EtapeChemin.chasse:
+        return _lancerChasse(r, 1);
+      case EtapeChemin.bilan:
+        return Future.value(); // pas encore fabriquée
+    }
   }
 
   Future<void> _enregistrerMotsRouges(
@@ -1060,6 +1108,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (debloqueNiveau2(c)) {
       await prefs.setBool(cleChasseNiveau2(titre), true);
     }
+    if (c.reussie) await _marquerChemin(titre, EtapeChemin.chasse);
     if (c.niveau == 2 && c.reussie) {
       await noterNiveau2Reussi(prefs, titre, jourLocal(widget.horloge()));
     }
@@ -1635,10 +1684,13 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     final jours = prefs.getStringList(cleChasseNiveau2Reussie(ancienTitre));
     if (jours != null) {
-      await prefs.setStringList(cleChasseNiveau2Reussie(propre), {
-        ...jours,
-        ...?prefs.getStringList(cleChasseNiveau2Reussie(propre)),
-      }.toList()..sort());
+      await prefs.setStringList(
+        cleChasseNiveau2Reussie(propre),
+        {
+          ...jours,
+          ...?prefs.getStringList(cleChasseNiveau2Reussie(propre)),
+        }.toList()..sort(),
+      );
       await prefs.remove(cleChasseNiveau2Reussie(ancienTitre));
     }
     final n2 = prefs.getBool(cleChasseNiveau2(ancienTitre));

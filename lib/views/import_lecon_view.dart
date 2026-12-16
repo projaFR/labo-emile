@@ -20,6 +20,7 @@ import '../widgets/dialogue_cle_gemini.dart';
 import '../widgets/dialogue_modeles_gemini.dart';
 import 'comparer_modeles_view.dart';
 import 'dictee_edition_view.dart';
+import '../services/ecran_allume.dart';
 
 /// Import d'une leçon : création directe depuis une photo (Gemini sur Android
 /// et Windows) ou collage manuel d'un code JSON.
@@ -77,6 +78,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
   @override
   void initState() {
     super.initState();
+    EcranAllume.garder();
     _chargerCle();
   }
 
@@ -171,6 +173,7 @@ class _ImportLeconViewState extends State<ImportLeconView> {
     _jsonController.dispose();
     _precisionController.dispose();
     _codeController.dispose();
+    EcranAllume.relacher();
     super.dispose();
   }
 

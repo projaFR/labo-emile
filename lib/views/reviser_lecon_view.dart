@@ -5,6 +5,7 @@ import '../models/lesson_model.dart';
 import '../services/memoire_service.dart';
 import '../theme.dart';
 import 'revision_view.dart';
+import '../services/ecran_allume.dart';
 
 /// Bouton « Réviser » d'une leçon : des manches de 8 questions de cette seule
 /// leçon, choisies par l'appli. Pas de chrono, pas de récompense : les
@@ -34,8 +35,15 @@ class _ReviserLeconViewState extends State<ReviserLeconView> {
   Memoire get _mem => widget.memoire?.call() ?? MemoireService().memoire;
 
   @override
+  void dispose() {
+    EcranAllume.relacher();
+    super.dispose();
+  }
+
+  @override
   void initState() {
     super.initState();
+    EcranAllume.garder();
     _nouvelleManche();
   }
 

@@ -74,8 +74,6 @@ Future<void> _toucher(WidgetTester tester, String cle) async {
 
 Future<void> _commencerDictee(WidgetTester tester) async {
   await _toucher(tester, 'cahier_commencer');
-  await _toucher(tester, 'cahier_ecouter_texte');
-  await _toucher(tester, 'cahier_commencer_dictee');
 }
 
 Future<void> _relire(WidgetTester tester) async {
@@ -113,10 +111,12 @@ void main() {
     expect(find.text('Phrase 1 sur 3'), findsOneWidget);
     await _toucher(tester, 'cahier_puce_1');
     await _toucher(tester, 'cahier_phrase_suivante');
-    expect(suivi.reprises, isEmpty);
+    // Sauvegarde automatique : la correction en cours est retenue.
+    expect(suivi.reprises.last!.etat!['etape'], 'aReecrire');
     await _toucher(tester, 'cahier_reecrit');
-    expect(suivi.reprises.single!.phrase, 1);
-    expect(suivi.reprises.single!.rouges, ['Le chat']);
+    expect(suivi.reprises.last!.phrase, 1);
+    expect(suivi.reprises.last!.etat, isNull);
+    expect(suivi.reprises.last!.rouges, ['Le chat']);
     expect(suivi.etoiles, isEmpty);
     expect(suivi.rouges, isEmpty);
     expect(find.textContaining('à la phrase 2 sur 3'), findsOneWidget);
@@ -144,7 +144,7 @@ void main() {
     // Rien à réécrire : les rouges d'avant ont déjà été recopiés.
     expect(suivi.rouges.single, ['Le chat']);
     expect(suivi.etoiles, [0, 1]);
-    expect(suivi.reprises, [null]);
+    expect(suivi.reprises.last, isNull);
   });
 
   testWidgets('reprise : tout recommencer depuis le début', (tester) async {

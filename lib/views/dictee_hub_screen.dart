@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../widgets/texte_maths_widget.dart';
 import '../logic/accueil_logic.dart';
+import '../logic/dictee_chemin.dart';
 import '../logic/dictee_logic.dart';
 import '../logic/dictee_medailles_logic.dart';
 import '../logic/memoire.dart';
@@ -43,6 +44,13 @@ class DicteeHubScreen extends StatefulWidget {
   /// Lance l'exercice à classer sur la règle (montré seulement s'il existe).
   final Future<void> Function()? classer;
 
+  /// Le chemin (français) : lance une étape. Sans lui, l'ancienne carte
+  /// « Dictée sur cahier » est montrée (English test).
+  final Future<void> Function(EtapeChemin etape)? lancerEtape;
+
+  /// Étapes du chemin déjà faites (état local de l'appareil).
+  final Set<EtapeChemin> Function()? cheminFait;
+
   const DicteeHubScreen({
     super.key,
     required this.lecon,
@@ -58,6 +66,8 @@ class DicteeHubScreen extends StatefulWidget {
     this.horloge = DateTime.now,
     this.onModifier,
     this.classer,
+    this.lancerEtape,
+    this.cheminFait,
   });
 
   @override
@@ -85,6 +95,52 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
     }
   }
 
+  /// La carte d'une étape du chemin : jamais verrouillée par l'ordre.
+  Widget _carteEtape(
+    EtapeChemin e,
+    int numero,
+    DicteeModel d,
+    Set<EtapeChemin> faites,
+    EtapeChemin? conseillee,
+  ) {
+    final ouvrable = peutOuvrir(e, d);
+    final fait = faites.contains(e);
+    final sousTitre = switch (e) {
+      EtapeChemin.decouvrir => 'Je regarde, je cache, j\'écris, je vérifie',
+      EtapeChemin.dicteeMots => 'Je dis le mot, tu l\'écris sur ton cahier',
+      EtapeChemin.dicteePhrases => 'Phrases dictées par petits groupes',
+      EtapeChemin.chasse => 'Facultatif : trouve les fautes cachées',
+      EtapeChemin.bilan => 'Bientôt : un texte jamais vu, comme à l\'école',
+    };
+    return Card(
+      key: Key('etape_${e.name}'),
+      color: e == conseillee ? const Color(0xFFFFF8E1) : null,
+      child: ListTile(
+        minVerticalPadding: 14,
+        enabled: ouvrable,
+        leading: Text(e.icone, style: const TextStyle(fontSize: 28)),
+        title: Text(
+          '$numero. ${e.nom}${e.facultative ? ' (facultatif)' : ''}',
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+        subtitle: Text(
+          [if (e == conseillee) 'Conseillé maintenant', sousTitre].join('\n'),
+        ),
+        trailing: fait
+            ? const Text('✅', style: TextStyle(fontSize: 22))
+            : ouvrable
+            ? const Icon(Icons.chevron_right)
+            : const Text('⏳', style: TextStyle(fontSize: 22)),
+        onTap: !ouvrable
+            ? null
+            : () async {
+                await widget.lancerEtape!(e);
+                if (mounted) setState(() {});
+              },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final d = widget.lecon.lecon.dictee!;
@@ -93,6 +149,8 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
     final etoiles = widget.etoiles();
     final anglais = d.langue == 'en';
     final surCahier = widget.lancerCahier != null;
+    final chemin = surCahier && !anglais && widget.lancerEtape != null;
+    final faites = widget.cheminFait?.call() ?? const <EtapeChemin>{};
     final niveau2 = widget.niveau2Debloque?.call() ?? false;
     final duJour = proposerActivite(widget.horloge(), d, vus);
     final bilan = dateDuBilan(d);
@@ -163,7 +221,8 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                           Text(
                             conseilMedailleDictee(
                               widget.medailles!(),
-                              sansMotRouge: widget.sansMotRouge?.call() ?? false,
+                              sansMotRouge:
+                                  widget.sansMotRouge?.call() ?? false,
                               anglais: anglais,
                             ),
                             key: const Key('conseil_medaille'),
@@ -202,7 +261,39 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                   ),
                 ],
                 const SizedBox(height: 12),
-                if (surCahier)
+                if (chemin) ...[
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 6),
+                    child: Text(
+                      'Mon chemin : l\'ordre est conseillé, mais tu peux '
+                      'ouvrir ce que tu veux.',
+                      key: Key('chemin_titre'),
+                      style: TextStyle(color: LaboPalette.muted),
+                    ),
+                  ),
+                  _carteEtape(
+                    EtapeChemin.decouvrir,
+                    1,
+                    d,
+                    faites,
+                    etapeConseillee(faites, d),
+                  ),
+                  _carteEtape(
+                    EtapeChemin.dicteeMots,
+                    2,
+                    d,
+                    faites,
+                    etapeConseillee(faites, d),
+                  ),
+                  _carteEtape(
+                    EtapeChemin.dicteePhrases,
+                    3,
+                    d,
+                    faites,
+                    etapeConseillee(faites, d),
+                  ),
+                ],
+                if (surCahier && !chemin)
                   Card(
                     color: const Color(0xFFFFF8E1),
                     child: ListTile(
@@ -235,10 +326,15 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                             '🔍',
                             style: TextStyle(fontSize: 28),
                           ),
-                          title: const Text(
-                            'Chasse aux fautes',
-                            style: TextStyle(fontWeight: FontWeight.bold),
+                          title: Text(
+                            chemin
+                                ? '4. Chasse aux fautes (facultatif)'
+                                : 'Chasse aux fautes',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
+                          trailing: faites.contains(EtapeChemin.chasse)
+                              ? const Text('✅', style: TextStyle(fontSize: 22))
+                              : null,
                           subtitle: Text(
                             anglais
                                 ? 'Trouve les mots anglais mal écrits'
@@ -282,6 +378,14 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                         ),
                       ],
                     ),
+                  ),
+                if (chemin)
+                  _carteEtape(
+                    EtapeChemin.bilan,
+                    5,
+                    d,
+                    faites,
+                    etapeConseillee(faites, d),
                   ),
                 if (!surCahier)
                   for (final a in activitesDisponibles(d))

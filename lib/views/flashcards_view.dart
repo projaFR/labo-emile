@@ -9,6 +9,7 @@ import '../logic/parcours_logic.dart';
 import '../services/memoire_service.dart';
 import '../services/ordre_seance_service.dart';
 import '../services/sound_service.dart';
+import '../services/ecran_allume.dart';
 
 class FlashcardsView extends StatefulWidget {
   final LessonModel lesson;
@@ -46,8 +47,15 @@ class _FlashcardsViewState extends State<FlashcardsView> {
   bool _diamantDispo = true;
 
   @override
+  void dispose() {
+    EcranAllume.relacher();
+    super.dispose();
+  }
+
+  @override
   void initState() {
     super.initState();
+    EcranAllume.garder();
     _loadLessonDeck();
   }
 

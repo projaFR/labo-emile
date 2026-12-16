@@ -363,10 +363,6 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('cahier_commencer')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('cahier_ecouter_texte')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('cahier_commencer_dictee')));
-      await tester.pumpAndSettle();
       while (find.byKey(const Key('cahier_suivant')).evaluate().isNotEmpty) {
         await tester.tap(find.byKey(const Key('cahier_suivant')));
         await tester.pumpAndSettle();

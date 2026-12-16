@@ -17,6 +17,7 @@ import '../services/ordre_seance_service.dart';
 import '../services/questions_masquees_service.dart';
 import '../services/sound_service.dart';
 import 'pin_gate.dart';
+import '../services/ecran_allume.dart';
 
 class ExerciseView extends StatefulWidget {
   final LessonModel lesson;
@@ -114,6 +115,7 @@ class _ExerciseViewState extends State<ExerciseView> {
   @override
   void initState() {
     super.initState();
+    if (!widget.modeTestParent) EcranAllume.garder();
     _startSession();
   }
 
@@ -130,6 +132,7 @@ class _ExerciseViewState extends State<ExerciseView> {
     _lignesAssocNotif.dispose();
     _clavierMathFocus.dispose();
     _disposeInputs();
+    if (!widget.modeTestParent) EcranAllume.relacher();
     super.dispose();
   }
 

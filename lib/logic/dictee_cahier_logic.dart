@@ -56,6 +56,19 @@ String nettoyerMot(String morceau) => morceau.replaceAll(_bords, '');
 
 enum EtapeCahier { mots, dictee, relecture, correction, aReecrire, chasse, fin }
 
+/// Ce que fait la séance sur cahier (les étapes du chemin, voir
+/// `dictee_chemin.dart`).
+enum ModeCahier {
+  /// La dictée de phrases (étape 3 du chemin), comme avant.
+  complet,
+
+  /// Découvrir tous les mots : je regarde, je cache, j'écris, je vérifie.
+  decouverte,
+
+  /// La dictée de mots : la voix dit le mot, il l'écrit, puis correction.
+  motsDictes,
+}
+
 /// Déroulé d'une séance de dictée sur cahier.
 class SeanceCahier {
   final List<MotDictee> motsPieges;
@@ -111,10 +124,11 @@ class SeanceCahier {
     this.grouper = groupesDeCorrection,
     Map<String, String> precisionsParent = const {},
     RepriseDictee? reprise,
+    List<List<String>>? groupesDictes,
   }) : debut = reprise?.phrase ?? 0,
        fin = phrases.length,
        rougesAvant = reprise?.rouges ?? const [],
-       groupes = [for (final p in phrases) groupesDeMots(p)],
+       groupes = groupesDictes ?? [for (final p in phrases) groupesDeMots(p)],
        precisions = precisionsDesPhrases(phrases, precisionsParent),
        _marques = [for (final _ in phrases) <int>{}],
        etape = motsPieges.isNotEmpty && reprise == null
@@ -125,13 +139,16 @@ class SeanceCahier {
     phrase = debut;
     phraseCorrection = debut;
     motsRates.addAll(reprise?.difficiles ?? const []);
+    final etat = reprise?.etat;
+    if (etat != null) _appliquer(etat);
   }
 
   /// Vrai si Émile s'est arrêté avant la fin de la dictée.
   bool get partielle => fin < phrases.length;
 
-  /// « J'arrête là » n'est possible qu'à la fin d'une phrase, et s'il en
-  /// reste.
+  /// « J'arrête là » avec correction de ce qui est écrit : seulement à la fin
+  /// d'une phrase de la dictée, et s'il en reste. À tout autre moment,
+  /// « J'arrête là » met la séance en pause ([peutPauser]).
   bool get peutArreter =>
       etape == EtapeCahier.dictee &&
       phrases.length > phrase + 1 &&
@@ -141,8 +158,103 @@ class SeanceCahier {
   void arreterIci() {
     if (!peutArreter) return;
     fin = phrase + 1;
-    etape = EtapeCahier.relecture;
+    etape = apresArret;
   }
+
+  /// Étape qui suit un arrêt en fin de phrase (la dictée de mots n'a pas de
+  /// relecture).
+  EtapeCahier get apresArret => EtapeCahier.relecture;
+
+  /// Pause possible à tout moment, tant que la séance n'est pas finie.
+  bool get peutPauser =>
+      etape != EtapeCahier.fin && etape != EtapeCahier.chasse;
+
+  // ── Sauvegarde de la séance en cours (locale, à chaque pas) ─────────────
+  /// Où il en est, pour reprendre exactement là (jamais synchronisé).
+  Map<String, dynamic> instantane() => {
+    'etape': etape.name,
+    'indexMot': indexMot,
+    'phrase': phrase,
+    'groupe': groupe,
+    'dicteeEcrite': dicteeEcrite,
+    'question': question,
+    'phraseCorrection': phraseCorrection,
+    'marques': [for (final m in _marques) (m.toList()..sort())],
+    'aReecrire': aReecrire,
+    'indexReecrire': indexReecrire,
+    'correctionFaite': correctionFaite,
+    'fin': fin,
+  };
+
+  /// Reprise de la séance en cours : la position exacte, mots rouges compris.
+  RepriseDictee get repriseEnCours => RepriseDictee(
+    phrase: debut,
+    rouges: rougesAvant,
+    difficiles: List.of(motsRates),
+    etat: instantane(),
+  );
+
+  void _appliquer(Map<String, dynamic> e) {
+    int entier(String k, int max, int defaut) {
+      final v = e[k];
+      return v is int && v >= 0 && v <= max ? v : defaut;
+    }
+
+    final nom = e['etape'];
+    final trouvee = EtapeCahier.values.where((x) => x.name == nom);
+    if (trouvee.isEmpty ||
+        trouvee.first == EtapeCahier.chasse ||
+        trouvee.first == EtapeCahier.fin) {
+      return;
+    }
+    etape = trouvee.first;
+    indexMot = entier('indexMot', motsPieges.length, 0);
+    if (etape == EtapeCahier.mots && indexMot >= motsPieges.length) {
+      indexMot = 0;
+    }
+    final n = phrases.length;
+    phrase = entier('phrase', n > 0 ? n - 1 : 0, debut);
+    groupe = entier('groupe', n > 0 ? groupes[phrase].length - 1 : 0, 0);
+    dicteeEcrite = e['dicteeEcrite'] == true;
+    question = entier('question', kQuestionsRelecture.length - 1, 0);
+    fin = entier('fin', n, n);
+    phraseCorrection = entier('phraseCorrection', n > 0 ? n - 1 : 0, debut);
+    final marques = e['marques'];
+    if (marques is List && marques.length == n) {
+      for (var p = 0; p < n; p++) {
+        final m = marques[p];
+        if (m is List) {
+          _marques[p].addAll([
+            for (final i in m)
+              if (i is int && i >= 0) i,
+          ]);
+        }
+      }
+    }
+    aReecrire = _listeTextes(e['aReecrire']);
+    indexReecrire = entier('indexReecrire', aReecrire.length, 0);
+    if (etape == EtapeCahier.aReecrire && indexReecrire >= aReecrire.length) {
+      etape = EtapeCahier.correction;
+    }
+    correctionFaite = e['correctionFaite'] == true;
+  }
+
+  /// « Tu en étais à… » : où la séance reprend.
+  String get ouEnEtait {
+    final n = phrases.length;
+    return switch (etape) {
+      EtapeCahier.mots => 'au mot ${indexMot + 1} sur ${motsPieges.length}',
+      EtapeCahier.dictee => '$aLUnite ${phrase + 1} sur $n',
+      EtapeCahier.relecture => 'à ta relecture',
+      EtapeCahier.correction =>
+        'à la correction, $aLUnite ${phraseCorrection + 1} sur $n',
+      EtapeCahier.aReecrire => 'aux mots à recopier',
+      _ => 'à la fin',
+    };
+  }
+
+  /// Ce qu'on dicte : « à la phrase » (dictée), « au mot » (dictée de mots).
+  String get aLUnite => 'à la phrase';
 
   /// Le texte de cette séance.
   List<String> get phrasesDuJour => phrases.sublist(debut, fin);
@@ -327,7 +439,12 @@ class SeanceCahier {
 // ── Reprise après « J'arrête là » (locale à l'appareil) ────────────────────
 
 /// Clé locale de la reprise : ni synchronisée ni sauvegardée.
-String cleRepriseDictee(String titre) => 'dictee_reprise_$titre';
+String cleRepriseDictee(String titre, {ModeCahier mode = ModeCahier.complet}) =>
+    switch (mode) {
+      ModeCahier.complet => 'dictee_reprise_$titre',
+      ModeCahier.decouverte => 'dictee_reprise_decouverte_$titre',
+      ModeCahier.motsDictes => 'dictee_reprise_mots_$titre',
+    };
 
 /// Où Émile s'est arrêté, et ce qu'il a déjà raté.
 class RepriseDictee {
@@ -336,10 +453,15 @@ class RepriseDictee {
   final List<String> rouges;
   final List<String> difficiles;
 
+  /// Séance en cours, sauvegardée à chaque pas (absente après un « J'arrête
+  /// là » de fin de phrase, et dans les sauvegardes d'avant 2.0.45).
+  final Map<String, dynamic>? etat;
+
   const RepriseDictee({
     required this.phrase,
     this.rouges = const [],
     this.difficiles = const [],
+    this.etat,
   });
 
   /// Le texte de la dictée est gardé : s'il change, la reprise ne vaut plus.
@@ -348,6 +470,7 @@ class RepriseDictee {
     'phrase': phrase,
     'rouges': rouges,
     'difficiles': difficiles,
+    if (etat != null) 'etat': etat,
   });
 
   /// Null si rien, si c'est abîmé ou si le texte a changé.
@@ -356,15 +479,17 @@ class RepriseDictee {
     try {
       final v = jsonDecode(json) as Map;
       final n = v['phrase'] as int;
-      if (n <= 0 ||
-          n >= phrases.length ||
-          jsonEncode(v['texte']) != jsonEncode(phrases)) {
-        return null;
-      }
+      if (jsonEncode(v['texte']) != jsonEncode(phrases)) return null;
+      final e = v['etat'];
+      final etat = e is Map ? Map<String, dynamic>.from(e) : null;
+      // Sans séance en cours, la reprise vaut à partir de la 2e phrase.
+      if (etat == null && (n <= 0 || n >= phrases.length)) return null;
+      if (n < 0 || n > phrases.length) return null;
       return RepriseDictee(
         phrase: n,
         rouges: _listeTextes(v['rouges']),
         difficiles: _listeTextes(v['difficiles']),
+        etat: etat,
       );
     } catch (_) {
       return null;
