@@ -26,7 +26,9 @@ import 'dart:convert';
 
 import 'chasse_jeu_logic.dart';
 import 'dictee_cahier_logic.dart';
+import 'dictee_chemin.dart' show EtapeChemin;
 import 'dictee_medailles_logic.dart';
+import 'dictee_suivi.dart';
 
 class DonneesDictees {
   /// Marqueur de la conversion (horodatage ISO) ; null = pas encore convertie.
@@ -40,6 +42,14 @@ class DonneesDictees {
   final Set<String> niveau2;
   final Map<String, Set<String>> niveau2Reussi;
 
+  /// 2.0.47, facultatif : marqueur de la conversion des anciennes étoiles de
+  /// français vers les 4 étoiles (horodatage ISO ; le plus ancien gagne).
+  final String? convertieEtoilesLe;
+
+  /// 2.0.47, facultatif : étoiles, chasse, bilan sans faute et mots de retour
+  /// des dictées de français, par titre (voir `dictee_suivi.dart`).
+  final Map<String, SuiviDictee> suivi;
+
   const DonneesDictees({
     this.convertieLe,
     this.convertieEnLe,
@@ -48,8 +58,11 @@ class DonneesDictees {
     this.reussites = const {},
     this.niveau2 = const {},
     this.niveau2Reussi = const {},
+    this.convertieEtoilesLe,
+    this.suivi = const {},
   });
 
+  bool get estConvertieEtoiles => convertieEtoilesLe != null;
   bool get estConvertie => convertieLe != null;
   bool get estConvertieEn => convertieEnLe != null;
 
@@ -60,13 +73,19 @@ class DonneesDictees {
       rouges.isEmpty &&
       reussites.isEmpty &&
       niveau2.isEmpty &&
-      niveau2Reussi.isEmpty;
+      niveau2Reussi.isEmpty &&
+      convertieEtoilesLe == null &&
+      suivi.values.every((s) => s.estVide);
 
   DonneesDictees copieAvec({
     String? convertieLe,
     String? convertieEnLe,
+    String? convertieEtoilesLe,
     Map<String, MedaillesDictee>? medailles,
+    Map<String, SuiviDictee>? suivi,
   }) => DonneesDictees(
+    convertieEtoilesLe: convertieEtoilesLe ?? this.convertieEtoilesLe,
+    suivi: suivi ?? this.suivi,
     convertieLe: convertieLe ?? this.convertieLe,
     convertieEnLe: convertieEnLe ?? this.convertieEnLe,
     medailles: medailles ?? this.medailles,
@@ -84,6 +103,8 @@ class DonneesDictees {
       ..sort();
     final titresReu = reussites.keys.where((t) => reussites[t]!.isNotEmpty).toList()
       ..sort();
+    final titresSuivi = suivi.keys.where((t) => !suivi[t]!.estVide).toList()
+      ..sort();
     final titresN2 = niveau2.toList()..sort();
     final titresN2R = niveau2Reussi.keys
         .where((t) => niveau2Reussi[t]!.isNotEmpty)
@@ -93,6 +114,9 @@ class DonneesDictees {
       'v': 1,
       if (convertieLe != null) 'convertieLe': convertieLe,
       if (convertieEnLe != null) 'convertieEnLe': convertieEnLe,
+      if (convertieEtoilesLe != null) 'convertieEtoilesLe': convertieEtoilesLe,
+      if (titresSuivi.isNotEmpty)
+        'suivi': {for (final t in titresSuivi) t: suivi[t]!.toJson()},
       if (titresMed.isNotEmpty)
         'medailles': {for (final t in titresMed) t: medailles[t]!.toJson()},
       if (titresRouges.isNotEmpty)
@@ -165,7 +189,20 @@ class DonneesDictees {
           if (jours.isNotEmpty) n2r[e.key as String] = jours;
         }
       }
+      final suivi = <String, SuiviDictee>{};
+      if (v['suivi'] is Map) {
+        for (final e in (v['suivi'] as Map).entries) {
+          if (e.key is! String) continue;
+          final x = SuiviDictee.depuisJson(e.value);
+          if (!x.estVide) suivi[e.key as String] = x;
+        }
+      }
       return DonneesDictees(
+        suivi: suivi,
+        convertieEtoilesLe: v['convertieEtoilesLe'] is String &&
+                (v['convertieEtoilesLe'] as String).isNotEmpty
+            ? v['convertieEtoilesLe'] as String
+            : null,
         convertieLe: v['convertieLe'] is String &&
                 (v['convertieLe'] as String).isNotEmpty
             ? v['convertieLe'] as String
@@ -193,6 +230,13 @@ class DonneesDictees {
       ?b.convertieLe,
     ]..sort();
     final marqueursEn = [?a.convertieEnLe, ?b.convertieEnLe]..sort();
+    final marqueursEt = [?a.convertieEtoilesLe, ?b.convertieEtoilesLe]..sort();
+    final suivi = <String, SuiviDictee>{};
+    for (final t in {...a.suivi.keys, ...b.suivi.keys}) {
+      suivi[t] = (a.suivi[t] ?? SuiviDictee()).fusion(
+        b.suivi[t] ?? SuiviDictee(),
+      );
+    }
     final medailles = <String, MedaillesDictee>{};
     for (final t in {...a.medailles.keys, ...b.medailles.keys}) {
       medailles[t] = (a.medailles[t] ?? const MedaillesDictee()).fusion(
@@ -222,6 +266,8 @@ class DonneesDictees {
     return DonneesDictees(
       convertieLe: marqueurs.isEmpty ? null : marqueurs.first,
       convertieEnLe: marqueursEn.isEmpty ? null : marqueursEn.first,
+      convertieEtoilesLe: marqueursEt.isEmpty ? null : marqueursEt.first,
+      suivi: suivi,
       medailles: medailles,
       rouges: rouges,
       reussites: reussites,
@@ -238,7 +284,8 @@ class DonneesDictees {
         rouges.containsKey(de) ||
         reussites.containsKey(de) ||
         niveau2.contains(de) ||
-        niveau2Reussi.containsKey(de);
+        niveau2Reussi.containsKey(de) ||
+        suivi.containsKey(de);
     if (!possede) return this;
     Map<String, T> deplacer<T>(Map<String, T> m, T Function(T, T) union) {
       final res = Map<String, T>.of(m);
@@ -250,6 +297,8 @@ class DonneesDictees {
     return DonneesDictees(
       convertieLe: convertieLe,
       convertieEnLe: convertieEnLe,
+      convertieEtoilesLe: convertieEtoilesLe,
+      suivi: deplacer(suivi, (x, y) => x.fusion(y)),
       medailles: deplacer(medailles, (x, y) => x.fusion(y)),
       rouges: deplacer(rouges, (x, y) => fusionnerSeances(x, y)),
       reussites: deplacer(reussites, (x, y) {
@@ -358,4 +407,64 @@ ResultatConversion convertirAnciennesEtoiles({
     nb++;
   }
   return ResultatConversion(e, m, nb);
+}
+
+// ── Conversion des étoiles de français vers les 4 étoiles (2.0.47) ───────────
+
+/// Résultat de la conversion vers les 4 étoiles.
+class ResultatConversionEtoiles {
+  /// Anciennes étoiles (3 emplacements) : remises à zéro pour les titres traités.
+  final Map<String, List<bool>> etoiles;
+  final Map<String, SuiviDictee> suivi;
+  const ResultatConversionEtoiles(this.etoiles, this.suivi);
+}
+
+/// Convertit UNE fois (marqueur `convertieEtoilesLe`) les anciennes étoiles des
+/// dictées de français [titres] vers le suivi à 4 étoiles. N'ajoute que, ne
+/// retire jamais une médaille ni une étoile du nouveau système.
+///
+///  - ancienne étoile « correction faite » (dictée écrite et corrigée) ou
+///    Bronze gagné pour de vrai (3 anciennes étoiles) : étoile « dictée de
+///    phrases » ;
+///  - ancienne étoile « chasse aux fautes » ou Bronze gagné pour de vrai :
+///    chasse réussie (jour « deja ») : elle sert à l'Argent ;
+///  - ancienne étoile « dictée écrite » seule (correction pas faite) : pas
+///    terminée, donc pas d'étoile ;
+///  - le chemin LOCAL (étapes déjà faites sur cet appareil) donne les étoiles
+///    « mots », « dictée de mots » et « dictée bilan » correspondantes ;
+///  - la chasse n'ouvre jamais l'étoile « bilan » (une vraie dictée bilan est
+///    nécessaire) ;
+///  - les médailles ne sont pas touchées (Bronze « déjà faite », Argent, Or,
+///    Diamant de 2.0.42 restent gagnées).
+/// Idempotente : sur des étoiles déjà remises à zéro, elle ne change rien.
+ResultatConversionEtoiles convertirEtoilesVersQuatre({
+  required Map<String, List<bool>> etoiles,
+  required Map<String, SuiviDictee> suivi,
+  required Map<String, MedaillesDictee> medailles,
+  required Set<String> titres,
+  Map<String, Set<EtapeChemin>> chemin = const {},
+  String jourDeja = kDejaFaite,
+}) {
+  final e = {for (final x in etoiles.entries) x.key: List<bool>.of(x.value)};
+  final s = Map<String, SuiviDictee>.of(suivi);
+  for (final t in titres) {
+    final l = e[t] ?? const [false, false, false];
+    final ch = chemin[t] ?? const <EtapeChemin>{};
+    final bronze = (medailles[t] ?? const MedaillesDictee()).obtenues[
+        MedailleDictee.bronze];
+    final bronzeReel = bronze != null && bronze != kDejaFaite;
+    var x = s[t] ?? SuiviDictee();
+    if (ch.contains(EtapeChemin.decouvrir)) x = x.avecEtoile(kEtoileMots);
+    if (ch.contains(EtapeChemin.dicteeMots)) x = x.avecEtoile(kEtoileDicteeMots);
+    if ((l.length > 1 && l[1]) ||
+        ch.contains(EtapeChemin.dicteePhrases) ||
+        bronzeReel) {
+      x = x.avecEtoile(kEtoilePhrases);
+    }
+    if ((l.length > 2 && l[2]) || bronzeReel) x = x.avecChasse(jourDeja);
+    if (ch.contains(EtapeChemin.bilan)) x = x.avecEtoile(kEtoileBilan);
+    if (!x.estVide) s[t] = x;
+    if (l.any((v) => v)) e[t] = [false, false, false];
+  }
+  return ResultatConversionEtoiles(e, s);
 }

@@ -1,5 +1,8 @@
 /// Médailles d'une dictée (français et English test ; Dart pur, sans Flutter ni stockage).
 ///
+/// FRANÇAIS depuis 2.0.47 : échelle Bronze > Argent > Or > Diamant, voir
+/// [medaillesMeriteesFr] (les règles ci-dessous sont celles de l'English test).
+///
 /// Même système et même affichage que les tables : Bronze, Argent, Or,
 /// Diamant (`NiveauBadge`, `MedailleTable`, `PastilleMedaille`).
 ///
@@ -24,6 +27,7 @@ import 'dart:convert';
 
 import 'chasse_jeu_logic.dart';
 import 'dictee_cahier_logic.dart' show SeanceRouges;
+import 'dictee_suivi.dart';
 import 'trophees_logic.dart' show BadgeLecon, NiveauBadge;
 
 enum MedailleDictee {
@@ -220,6 +224,79 @@ Set<MedailleDictee> medaillesMeritees(SituationDictee s) {
     }
   }
   return res;
+}
+
+// ── Dictée de français depuis 2.0.47 : une échelle ──────────────────────────
+//
+//  - Bronze : mots, dictée de mots et dictée de phrases terminés (étoiles 1-3).
+//  - Argent : (Bronze) + chasse aux fautes réussie + dictée bilan faite et
+//    corrigée (étoile 4).
+//  - Or     : (Argent) + une dictée bilan SANS FAUTE (la première ou une autre).
+//  - Diamant: (Or) + mots de retour tous justes (une dictée plus tard, puis deux).
+//    Si les mots de retour sont justes mais que l'Or manque : « diamant prêt ».
+//
+// Chaque médaille demande la précédente ; une médaille déjà gagnée (y compris
+// Bronze « déjà faite » ou celles de 2.0.42) compte comme acquise et n'est
+// jamais retirée.
+
+/// Médailles méritées par une dictée de français (à ajouter à [acquises]).
+Set<MedailleDictee> medaillesMeriteesFr(
+  SuiviDictee s, {
+  MedaillesDictee acquises = const MedaillesDictee(),
+}) {
+  final res = <MedailleDictee>{};
+  final bronze =
+      acquises.a(MedailleDictee.bronze) ||
+      (s.etoiles[kEtoileMots] &&
+          s.etoiles[kEtoileDicteeMots] &&
+          s.etoiles[kEtoilePhrases]);
+  if (bronze) res.add(MedailleDictee.bronze);
+  final argent =
+      bronze &&
+      (acquises.a(MedailleDictee.argent) ||
+          (s.chasseReussie && s.etoiles[kEtoileBilan]));
+  if (argent) res.add(MedailleDictee.argent);
+  final or =
+      argent &&
+      (acquises.a(MedailleDictee.or) || s.bilanSansFaute.isNotEmpty);
+  if (or) res.add(MedailleDictee.or);
+  if (or && (acquises.a(MedailleDictee.diamant) || s.retourComplet)) {
+    res.add(MedailleDictee.diamant);
+  }
+  return res;
+}
+
+/// Les mots de retour sont justes, mais l'Or manque encore : le diamant est
+/// « prêt » et se débloque avec l'Or.
+bool diamantPret(SuiviDictee s, MedaillesDictee medailles) =>
+    s.retourComplet && !medailles.a(MedailleDictee.diamant);
+
+/// Conseil pour la prochaine médaille d'une dictée de français.
+String conseilMedailleFr(
+  MedaillesDictee m,
+  SuiviDictee s, {
+  bool bilanPret = true,
+}) {
+  if (!m.a(MedailleDictee.bronze)) {
+    return 'Fais les 3 premières étapes (mots, dictée de mots, dictée de '
+        'phrases) pour la médaille de Bronze.';
+  }
+  if (!m.a(MedailleDictee.argent)) {
+    final manque = [
+      if (!s.chasseReussie) 'réussis la chasse aux fautes',
+      if (!s.etoiles[kEtoileBilan])
+        bilanPret ? 'fais la dictée bilan' : 'fais la dictée bilan (bientôt)',
+    ];
+    return 'Pour l\'Argent : ${manque.join(' et ')}.';
+  }
+  if (!m.a(MedailleDictee.or)) {
+    return 'Pour l\'Or : une dictée bilan sans aucune faute.';
+  }
+  if (!m.a(MedailleDictee.diamant)) {
+    return 'Pour le Diamant : retrouve les mots de retour qui reviennent '
+        'dans les prochaines dictées.';
+  }
+  return 'Bravo, tu as toutes les médailles !';
 }
 
 /// Petit conseil pour la prochaine médaille (page de la dictée).

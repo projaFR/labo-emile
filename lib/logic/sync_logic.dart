@@ -796,6 +796,47 @@ ProgressionSync convertirProgressionDictees(
   );
 }
 
+/// Convertit en mémoire (une seule fois, marqueur `convertieEtoilesLe`) les
+/// anciennes étoiles de français de [p] vers les 4 étoiles de 2.0.47 : voir
+/// [convertirEtoilesVersQuatre]. Sans effet si le marqueur est déjà posé. Une
+/// appli 2.0.42 qui réécrit le document retire le marqueur et `suivi` mais
+/// renvoie d'anciennes étoiles : elles sont reconverties ici, sans rien perdre
+/// (ajout seulement, idempotent).
+ProgressionSync convertirProgressionEtoiles(
+  ProgressionSync p,
+  Set<String> titresFr,
+  String maintenant,
+) {
+  if (p.dictees.estConvertieEtoiles) return p;
+  final r = convertirEtoilesVersQuatre(
+    etoiles: p.etoiles,
+    suivi: p.dictees.suivi,
+    medailles: p.dictees.medailles,
+    titres: titresFr,
+  );
+  return ProgressionSync(
+    diamants: p.diamants,
+    diamantsModifieLe: p.diamantsModifieLe,
+    resetLe: p.resetLe,
+    derniereLeconImportee: p.derniereLeconImportee,
+    revisionDiamantsJour: p.revisionDiamantsJour,
+    etoiles: r.etoiles,
+    cartesDiamant: p.cartesDiamant,
+    seanceVus: p.seanceVus,
+    memoireJson: p.memoireJson,
+    leconsBaseSupprimees: p.leconsBaseSupprimees,
+    questionsMasquees: p.questionsMasquees,
+    renommages: p.renommages,
+    corrections: p.corrections,
+    evaluations: p.evaluations,
+    tablesConfig: p.tablesConfig,
+    dictees: p.dictees.copieAvec(
+      convertieEtoilesLe: maintenant,
+      suivi: r.suivi,
+    ),
+  );
+}
+
 /// Toutes les étoiles de [distantes] sont déjà dans [ici].
 bool _etoilesDejaLa(List<bool>? distantes, List<bool>? ici) {
   if (distantes == null || ici == null) return false;
@@ -857,6 +898,12 @@ ResultatFusionProgression fusionnerProgression(
       maintenant,
       titresEn: aConvertir(titresEn, localeOrigine.dictees.estConvertieEn),
     );
+  }
+  // 2.0.47 : anciennes étoiles de français -> 4 étoiles (une seule fois ; les
+  // deux côtés, le marqueur le plus ancien gagne à la fusion).
+  locale = convertirProgressionEtoiles(locale, titresFr, maintenant);
+  if (distante != null) {
+    distante = convertirProgressionEtoiles(distante, titresFr, maintenant);
   }
   final choix = _choisirProgression(locale, distante, horloge: horloge);
   // Les renommages, évaluations et tables des deux côtés sont toujours gardés,

@@ -17,7 +17,8 @@ import 'tables_logic.dart';
 /// réussites (`dictee_reussites_*`), niveau 2 de la chasse (`chasse_niveau2_*`,
 /// `chasse_niveau2ok_*`), médailles (`dictee_medailles_*`) et le marqueur de
 /// conversion des anciennes étoiles (`dictee_conversion_v2`, et depuis 2.0.41
-/// `dictee_conversion_en_v1` pour l'anglais). Une ancienne
+/// `dictee_conversion_en_v1` pour l'anglais ; 2.0.47 : `dictee_suivi_*` et
+/// `dictee_conversion_v3` pour les 4 étoiles). Une ancienne
 /// appli ignore ces clés à la restauration.
 /// EXCLU : le code parent (`parent_pin`) et tout ce qui n'est pas listé ici.
 /// Le niveau est calculé à partir des diamants ; le combo n'est pas conservé
@@ -47,6 +48,7 @@ const Map<String, _Type> _clesFixes = {
   kCleConfigTables: _Type.texte,
   'dictee_conversion_v2': _Type.texte,
   'dictee_conversion_en_v1': _Type.texte,
+  'dictee_conversion_v3': _Type.texte,
 };
 
 /// (préfixe ou suffixe, type) des clés dont le nom contient un titre de leçon.
@@ -58,6 +60,7 @@ _Type? _typeDe(String cle) {
   // Dictée (2.0.40) : mots rouges, réussites, niveau 2, médailles, marqueur.
   if (cle.startsWith('dictee_rouges_') ||
       cle.startsWith('dictee_reussites_') ||
+      cle.startsWith('dictee_suivi_') ||
       cle.startsWith('dictee_medailles_')) {
     return _Type.texte;
   }
