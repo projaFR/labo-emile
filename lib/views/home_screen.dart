@@ -907,9 +907,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         vus: () => _motsVus[r.lecon.titre] ?? const {},
                         lancer: (_) => _lancerDicteeCahier(r),
                         lancerCahier: () => _lancerDicteeCahier(r),
-                        lancerEtape: r.lecon.dictee!.langue == 'en'
-                            ? null
-                            : (e) => _lancerEtapeChemin(r, e),
+                        lancerEtape: (e) => _lancerEtapeChemin(r, e),
                         cheminFait: () => _cheminDe(r.lecon.titre),
                         bilan: () => _bilanDe(r.lecon),
                         relireBilan: r.lecon.dictee!.langue == 'en'
@@ -1020,9 +1018,7 @@ class _HomeScreenState extends State<HomeScreen> {
         : const <RappelPrevu>[];
     final rappels = motsDeRappel(plan, _dicteeDe, d);
     final phrases = textesDuMode(d, titre, mode, rappels: rappels);
-    final reprise = d.langue == 'en'
-        ? null
-        : RepriseDictee.lire(_prefs?.getString(cle), phrases);
+    final reprise = RepriseDictee.lire(_prefs?.getString(cle), phrases);
     if (reprise == null) await _prefs?.remove(cle);
     if (!mounted) {
       _navParcours = false;
@@ -1066,7 +1062,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               );
             }
-            _marquerChemin(titre, etapeDuMode(mode));
+            _marquerChemin(
+              titre,
+              d.langue == 'en'
+                  ? (mode == ModeCahier.decouverte
+                        ? EtapeChemin.apprendre
+                        : EtapeChemin.ecrire)
+                  : etapeDuMode(mode),
+            );
           },
           onRouges: (rouges, difficiles) {
             if (mode == ModeCahier.complet) {
@@ -1111,6 +1114,10 @@ class _HomeScreenState extends State<HomeScreen> {
         return _lancerChasse(r, 1);
       case EtapeChemin.bilan:
         return _lancerDicteeCahier(r, mode: ModeCahier.bilan);
+      case EtapeChemin.apprendre:
+        return _lancerDicteeCahier(r, mode: ModeCahier.decouverte);
+      case EtapeChemin.ecrire:
+        return _lancerDicteeCahier(r);
     }
   }
 
@@ -1406,7 +1413,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final d = dictees[m.titre]!;
         final graine = Object.hash(jour, m.mot);
         final t = d.langue == 'en'
-            ? miniChasseAnglais(d.mots, m.mot, seed: graine)
+            ? miniChasseRougeAnglais(d.mots, m.mot, seed: graine)
             : miniChasse(phrasesDeLaDictee(d), m.mot, seed: graine);
         if (t != null) res.add((m, t));
       }

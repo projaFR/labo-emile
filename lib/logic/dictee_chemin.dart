@@ -16,6 +16,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import '../models/lesson_model.dart';
+import 'anglais_cahier_logic.dart';
 import 'dictee_bilan.dart';
 import 'dictee_cahier_logic.dart';
 
@@ -24,7 +25,11 @@ enum EtapeChemin {
   dicteeMots('Dictée de mots', '👂'),
   dicteePhrases('Dictée de phrases', '📓'),
   chasse('Chasse aux fautes', '🔍'),
-  bilan('Dictée bilan', '📝');
+  bilan('Dictée bilan', '📝'),
+
+  /// English test (chemin court : apprendre, écrire, chasse facultative).
+  apprendre('Apprendre les mots', '👀'),
+  ecrire('Écrire et me corriger', '✏️');
 
   final String nom;
   final String icone;
@@ -59,6 +64,23 @@ EtapeChemin? etapeConseillee(Set<EtapeChemin> faites, BilanDictee? bilan) {
     return EtapeChemin.bilan;
   }
   if (!faites.contains(EtapeChemin.chasse)) return EtapeChemin.chasse;
+  return null;
+}
+
+/// Le chemin de l'English test : apprendre, écrire (dans les 2 sens, puis
+/// correction), chasse facultative. Rien n'est verrouillé non plus.
+const List<EtapeChemin> kCheminAnglais = [
+  EtapeChemin.apprendre,
+  EtapeChemin.ecrire,
+  EtapeChemin.chasse,
+];
+
+/// L'étape conseillée à l'English test : la première pas faite (la chasse,
+/// facultative, en dernier). Null : tout est fait.
+EtapeChemin? etapeConseilleeAnglais(Set<EtapeChemin> faites) {
+  for (final e in kCheminAnglais) {
+    if (!faites.contains(e)) return e;
+  }
   return null;
 }
 
@@ -141,7 +163,13 @@ List<String> textesDuMode(
   String titre,
   ModeCahier mode, {
   List<MotDictee> rappels = const [],
-}) => switch (mode) {
+}) => d.langue == 'en'
+    ? textesAnglais(
+        d,
+        graineStable(titre),
+        apprendre: mode == ModeCahier.decouverte,
+      )
+    : switch (mode) {
       // Bilan : [d] porte déjà les phrases du texte validé.
       ModeCahier.complet || ModeCahier.bilan => phrasesDeLaDictee(d),
       ModeCahier.decouverte => [for (final m in motsDeLaFeuille(d)) m.mot],

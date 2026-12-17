@@ -127,20 +127,28 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
 
   bool get _anglais => widget.dictee.langue == 'en';
 
+  /// Graine STABLE (titre) : l'ordre des mots de l'étape « Écrire » doit être le
+  /// même d'une séance à l'autre pour qu'une reprise retrouve son mot.
   late final List<QuestionAnglais> _questions = composerAnglais(
     widget.dictee,
-    Random(_graine),
+    Random(widget.graine ?? graineStable(widget.titre)),
   );
 
   late SeanceCahier _s = _nouvelleSeance(_reprise);
 
-  late RepriseDictee? _reprise = _anglais ? null : widget.reprise;
+  late RepriseDictee? _reprise = widget.reprise;
 
-  bool get _modeComplet => _anglais || widget.mode == ModeCahier.complet;
+  /// English test, étape « Écrire » (les 2 sens, correction, chasse) : tout ce
+  /// qui n'est pas « Apprendre ».
+  bool get _ecrire => _anglais && widget.mode != ModeCahier.decouverte;
+
+  bool get _modeComplet =>
+      _ecrire || (!_anglais && widget.mode == ModeCahier.complet);
   bool get _modeMots => !_anglais && widget.mode == ModeCahier.motsDictes;
 
   SeanceCahier _nouvelleSeance(RepriseDictee? reprise) {
-    if (_anglais) return SeanceAnglais(_questions);
+    if (_ecrire) return SeanceAnglais(_questions, reprise: reprise);
+    if (_anglais) return seanceApprendre(widget.dictee, reprise: reprise);
     return switch (widget.mode) {
       ModeCahier.decouverte => seanceDecouverte(
         widget.dictee,
@@ -269,7 +277,7 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
   /// « Suivant », étape, phrase corrigée. Rien tant qu'il n'a pas avancé.
   void _sauver() {
     final onReprise = widget.onReprise;
-    if (onReprise == null || _anglais || !_commence) return;
+    if (onReprise == null || !_commence) return;
     final RepriseDictee? r;
     if (_s.etape == EtapeCahier.fin && _s.partielle) {
       r = _s.repriseSuivante; // arrêt en fin de phrase, correction faite
@@ -435,12 +443,12 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
   /// Le bouton retour (écran ou système) demande avant de quitter une séance
   /// commencée.
   bool get _quitterDemande =>
-      _commence && !_anglais && widget.onReprise != null && _s.peutPauser;
+      _commence && widget.onReprise != null && _s.peutPauser;
 
   Future<void> _toutRecommencer() async {
     final ok = await _confirmer(
       'Tout recommencer ?',
-      'On reprend la dictée à la première phrase.',
+      _anglais ? 'On reprend au premier mot.' : 'On reprend la dictée à la première phrase.',
       oui: 'Oui, au début',
       non: 'Non',
     );
@@ -513,7 +521,9 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
   String _titreEtape() {
     if (!_commence) {
       return _anglais
-          ? 'English sur cahier'
+          ? (widget.mode == ModeCahier.decouverte
+                ? 'Apprendre les mots'
+                : 'English sur cahier')
           : switch (widget.mode) {
               ModeCahier.decouverte => 'Découvrir les mots',
               ModeCahier.motsDictes => 'Dictée de mots',
@@ -521,7 +531,8 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
               ModeCahier.bilan => 'Dictée bilan',
             };
     }
-    if (_anglais) {
+    if (_anglais && !_ecrire) return '1. Apprendre les mots';
+    if (_ecrire) {
       return switch (_s.etape) {
         EtapeCahier.correction || EtapeCahier.aReecrire => '2. Je me corrige',
         EtapeCahier.chasse => '3. Chasse aux fautes',
@@ -551,12 +562,12 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
     if (!_commence) return _accueil();
     return switch (_s.etape) {
       EtapeCahier.mots => _etapeMots(),
-      EtapeCahier.dictee => _anglais ? _etapeEcrire() : _etapeDictee(),
+      EtapeCahier.dictee => _ecrire ? _etapeEcrire() : _etapeDictee(),
       EtapeCahier.relecture => _etapeRelecture(),
       EtapeCahier.correction =>
-        _anglais ? _etapeCorrectionAnglais() : _etapeCorrection(),
+        _ecrire ? _etapeCorrectionAnglais() : _etapeCorrection(),
       EtapeCahier.aReecrire =>
-        _anglais ? _etapeReecrireAnglais() : _etapeReecrire(),
+        _ecrire ? _etapeReecrireAnglais() : _etapeReecrire(),
       EtapeCahier.chasse => _etapeChasse(),
       EtapeCahier.fin => _fin(),
     };
@@ -658,7 +669,7 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
     _consigne(widget.titre, taille: 22),
     _consigne('Prends ton cahier et ton crayon.'),
     _consigne(
-      _anglais
+      _ecrire
           ? 'Écris les mots en anglais ou en français, puis corrige-toi.'
           : switch (widget.mode) {
               ModeCahier.decouverte =>
@@ -679,7 +690,7 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
       _reprise != null ? '▶️ Je continue' : 'C\'est parti',
       () {
         _maj(() => _commence = true);
-        if (_anglais && _s.etape == EtapeCahier.dictee) _direQuestion();
+        if (_ecrire && _s.etape == EtapeCahier.dictee) _direQuestion();
         if (!_anglais && _s.etape == EtapeCahier.dictee) _dire(_s.groupeDit);
       },
     ),
@@ -695,6 +706,9 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
   // ── Étape 1 : mots difficiles ────────────────────────────────────────────
   List<Widget> _etapeMots() {
     final mot = _s.motCourant.mot;
+    final m = _s.motCourant;
+    // English : l'emoji et la traduction aident à retenir le mot anglais.
+    final indice = _anglais && _phaseMot != 1;
     return [
       _progression('Mot ${_s.indexMot + 1} sur ${_s.motsPieges.length}'),
       switch (_phaseMot) {
@@ -702,6 +716,7 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
         1 => _consigne('2. Je cache le mot et je l\'écris sur mon cahier.'),
         _ => _consigne('3. Je vérifie : est-il bien écrit ?'),
       },
+      if (indice && m.emoji.isNotEmpty) _emoji(m.emoji),
       if (_phaseMot == 1)
         Container(
           key: const Key('cahier_mot_cache'),
@@ -719,6 +734,13 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
         )
       else
         _grosMot(mot),
+      if (indice && m.traduction.trim().isNotEmpty)
+        Text(
+          m.traduction,
+          key: const Key('cahier_traduction'),
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 20, color: LaboPalette.muted),
+        ),
       if (_phaseMot == 0) ...[
         if (_voixUtilisable)
           _gros(
@@ -944,12 +966,12 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
 
   List<Widget> _etapeReecrireAnglais() {
     final entree = _s.motAReecrire.toLowerCase();
-    final q = _questions.firstWhere((x) => x.entree.toLowerCase() == entree);
+    final q = _questions.firstWhere((x) => x.ecrit.toLowerCase() == entree);
     final langue = q.versAnglais ? 'en' : 'fr';
     return [
       _progression('Mot ${_s.indexReecrire + 1} sur ${_s.aReecrire.length}'),
       _consigne(
-        'Réécris ce mot ${q.versAnglais ? 'anglais' : 'français'} une fois '
+        'Recopie ce mot ${q.versAnglais ? 'anglais' : 'français'} 2 fois '
         'sur ton cahier, sans faute.',
       ),
       if (q.mot.emoji.isNotEmpty) _emoji(q.mot.emoji),
@@ -961,7 +983,7 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
           () => _direEn(q.attendu, langue),
           clair: true,
         ),
-      _gros('cahier_reecrit', 'C\'est écrit ✓', () {
+      _gros('cahier_reecrit', 'C\'est écrit 2 fois ✓', () {
         _s.motReecrit();
         if (_s.correctionFaite) _etoileCorrection();
         _maj(() {});
@@ -1255,9 +1277,23 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
     ];
   }
 
+  /// Fin de l'étape « Apprendre » de l'English test : pas d'étoile ni de
+  /// médaille, seulement un bravo (l'étape est cochée dans le chemin).
+  List<Widget> _finApprendre() => [
+    const SizedBox(height: 10),
+    const Text(
+      '👀',
+      textAlign: TextAlign.center,
+      style: TextStyle(fontSize: 64),
+    ),
+    _consigne('Bravo, tu as appris tous les mots !', taille: 24),
+    _gros('cahier_terminer', 'Terminer', () => Navigator.of(context).pop()),
+  ];
+
   List<Widget> _fin() {
     if (_s.partielle) return _finPartielle();
-    if (!_anglais) return _finFrancais();
+    if (_anglais && !_ecrire) return _finApprendre();
+    if (!_ecrire) return _finFrancais();
     final e1 = _s.etoile1 || widget.etoilesAvant[0];
     final e2 = _s.etoile2 || widget.etoilesAvant[1];
     final e3 = _s.etoile3 || widget.etoilesAvant[2];

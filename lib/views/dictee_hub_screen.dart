@@ -128,6 +128,10 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
       EtapeChemin.decouvrir => 'Je regarde, je cache, j\'écris, je vérifie',
       EtapeChemin.dicteeMots => 'Je dis le mot, tu l\'écris sur ton cahier',
       EtapeChemin.dicteePhrases => 'Phrases dictées par petits groupes',
+      EtapeChemin.apprendre =>
+        'Je regarde, je cache, j\'écris, je vérifie',
+      EtapeChemin.ecrire =>
+        'J\'écris en anglais et en français, puis je me corrige',
       EtapeChemin.chasse => 'Facultatif : trouve les fautes cachées',
       EtapeChemin.bilan =>
         bilanDisponible(bilan)
@@ -203,6 +207,7 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
     final anglais = d.langue == 'en';
     final surCahier = widget.lancerCahier != null;
     final chemin = surCahier && !anglais && widget.lancerEtape != null;
+    final cheminEn = surCahier && anglais && widget.lancerEtape != null;
     final faites = widget.cheminFait?.call() ?? const <EtapeChemin>{};
     final niveau2 = widget.niveau2Debloque?.call() ?? false;
     final duJour = proposerActivite(widget.horloge(), d, vus);
@@ -362,7 +367,32 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                     etapeConseillee(faites, widget.bilan?.call()),
                   ),
                 ],
-                if (surCahier && !chemin)
+                if (cheminEn) ...[
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 6),
+                    child: Text(
+                      'Mon chemin : l\'ordre est conseillé, mais tu peux '
+                      'ouvrir ce que tu veux.',
+                      key: Key('chemin_titre'),
+                      style: TextStyle(color: LaboPalette.muted),
+                    ),
+                  ),
+                  _carteEtape(
+                    EtapeChemin.apprendre,
+                    1,
+                    d,
+                    faites,
+                    etapeConseilleeAnglais(faites),
+                  ),
+                  _carteEtape(
+                    EtapeChemin.ecrire,
+                    2,
+                    d,
+                    faites,
+                    etapeConseilleeAnglais(faites),
+                  ),
+                ],
+                if (surCahier && !chemin && !cheminEn)
                   Card(
                     color: const Color(0xFFFFF8E1),
                     child: ListTile(
@@ -398,6 +428,8 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                           title: Text(
                             chemin
                                 ? '4. Chasse aux fautes (facultatif)'
+                                : cheminEn
+                                ? '3. Chasse aux mots anglais (facultatif)'
                                 : 'Chasse aux fautes',
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),

@@ -308,3 +308,24 @@ TexteAvecFautes? miniChasseAnglais(
   );
   return t.fautes.any((f) => f.correct.toLowerCase() == cible) ? t : null;
 }
+
+/// Petite chasse sur UN mot rouge d'une liste d'anglais, DANS LA LANGUE DE
+/// L'ERREUR : un mot anglais raté est révisé avec l'orthographe anglaise, un
+/// mot français raté (écrit en traduisant) avec l'orthographe française.
+/// Null si le mot n'est plus dans la liste ou ne permet aucune faute sûre.
+TexteAvecFautes? miniChasseRougeAnglais(
+  List<MotDictee> mots,
+  String motRouge, {
+  int seed = 0,
+}) {
+  final cible = motRouge.toLowerCase();
+  if (motsAnglais(mots).any((m) => entreeAnglaise(m).toLowerCase() == cible)) {
+    return miniChasseAnglais(mots, motRouge, seed: seed);
+  }
+  final traductions = [
+    for (final m in mots)
+      nettoyerMot(m.traduction.trim().replaceAll(RegExp(r'\s+'), ' ')),
+  ];
+  if (!traductions.any((t) => t.toLowerCase() == cible)) return null;
+  return miniChasse(traductions, motRouge, seed: seed);
+}

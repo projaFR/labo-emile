@@ -149,8 +149,8 @@ void main() {
   s.basculerEntree(1);
   s.basculerEntree(2);
   s.basculerEntree(2);
-  ok(s.rouges.length == 1 && s.rouges.single == q[1].entree,
-      'l\'entrée entière devient rouge : ${s.rouges}');
+  ok(s.rouges.length == 1 && s.rouges.single == q[1].ecrit,
+      'l\'entrée entière devient rouge, dans la langue de l\'erreur : ${s.rouges}');
   s.correctionTerminee();
   ok(s.etape == EtapeCahier.aReecrire && !s.etoile2, 'réécriture');
   s.motReecrit();
@@ -161,9 +161,11 @@ void main() {
   }
   sans.correctionTerminee();
   ok(sans.etoile2 && sans.rouges.isEmpty, 'sans mot rouge : étoile 2 aussi');
-  ok(basculerRouge(s.phrases, const [], s.phrases.indexOf('ice cream'), 0,
-              decouper: s.decouper, grouper: s.grouper)
-          .single == 'ice cream',
+  final iceCream = s.phrases.indexWhere((p) => p.contains(' '));
+  ok(iceCream >= 0 &&
+          basculerRouge(s.phrases, const [], iceCream, 0,
+                  decouper: s.decouper, grouper: s.grouper)
+              .single == s.phrases[iceCream],
       'Papa vérifie : entrée entière');
 
   // ── 5. Conversion des anciennes étoiles d'anglais ────────────────────────
