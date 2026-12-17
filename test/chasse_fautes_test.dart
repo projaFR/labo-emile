@@ -379,13 +379,15 @@ void main() {
       }
       // Sans mot rouge : on arrive directement à la chasse.
       expect(find.text('5. Chasse aux fautes'), findsOneWidget);
-      expect(etoiles, [0, 1]);
+      // Français : plus d'étoile propre à la chasse ni à la dictée (une par
+      // étape finie, via onEtapeFinie).
+      expect(etoiles, isEmpty);
       for (final f in t.fautes) {
         await _corriger(tester, f);
       }
       await tester.tap(find.byKey(const Key('chasse_continuer')));
       await tester.pumpAndSettle();
-      expect(etoiles, [0, 1, 2]);
+      expect(etoiles, isEmpty);
       expect(vue!.reussie, isTrue);
       expect(find.byKey(const Key('cahier_etoile_3')), findsOneWidget);
       expect(find.textContaining('bientôt'), findsNothing);
@@ -413,7 +415,7 @@ void main() {
       await tester.pumpWidget(hub());
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('carte_chasse')), findsOneWidget);
-      expect(find.textContaining('☆ chasse aux fautes'), findsOneWidget);
+      expect(find.textContaining('☆ phrases'), findsOneWidget);
       await tester.tap(find.byKey(const Key('activite_chasse_2')));
       await tester.pumpAndSettle();
       expect(niveaux, isEmpty);

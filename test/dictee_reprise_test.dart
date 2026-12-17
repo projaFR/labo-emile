@@ -27,6 +27,7 @@ const _dictee = DicteeModel(
 
 class _Suivi {
   final etoiles = <int>[];
+  final etapes = <List<String>>[];
   final rouges = <List<String>>[];
   final reprises = <RepriseDictee?>[];
 }
@@ -57,6 +58,7 @@ Future<void> _ouvrir(
         reprise: reprise,
         onReprise: suivi.reprises.add,
         onEtoile: suivi.etoiles.add,
+        onEtapeFinie: suivi.etapes.add,
         onRouges: (r, _) => suivi.rouges.add(r),
       ),
     ),
@@ -136,14 +138,15 @@ void main() {
     while (find.byKey(const Key('cahier_suivant')).evaluate().isNotEmpty) {
       await _toucher(tester, 'cahier_suivant');
     }
-    expect(suivi.etoiles, [0]);
+    expect(suivi.etoiles, isEmpty);
     await _relire(tester);
     expect(find.text('Phrase 2 sur 3'), findsOneWidget);
     await _toucher(tester, 'cahier_phrase_suivante');
     await _toucher(tester, 'cahier_phrase_suivante');
     // Rien à réécrire : les rouges d'avant ont déjà été recopiés.
     expect(suivi.rouges.single, ['Le chat']);
-    expect(suivi.etoiles, [0, 1]);
+    expect(suivi.etoiles, isEmpty);
+    expect(suivi.etapes, hasLength(1)); // l'étape (l'étoile de phrases) est finie
     expect(suivi.reprises.last, isNull);
   });
 

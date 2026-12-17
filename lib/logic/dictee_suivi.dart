@@ -41,10 +41,15 @@ class RetourMots {
   /// Mots écrits justes du premier coup (minuscules), au moins une fois.
   final Set<String> ok;
 
+  /// Le rappel a déjà été passé une fois : seuls les résultats de CE premier
+  /// passage comptent (« juste du premier coup »), pas ceux d'un rejeu.
+  final bool vu;
+
   const RetourMots({
     required this.hote,
     required this.mots,
     this.ok = const {},
+    this.vu = false,
   });
 
   static String cle(String mot) => mot.trim().toLowerCase();
@@ -57,7 +62,19 @@ class RetourMots {
     hote: hote,
     mots: mots,
     ok: {...ok, for (final m in nouveaux) cle(m)},
+    vu: vu,
   );
+
+  /// Enregistre le résultat du PREMIER passage (les mots écrits justes du
+  /// premier coup) ; un rejeu ne change rien.
+  RetourMots avecPremierPassage(Iterable<String> justes) => vu
+      ? this
+      : RetourMots(
+          hote: hote,
+          mots: mots,
+          ok: {...ok, for (final m in justes) cle(m)},
+          vu: true,
+        );
 
   /// Clé de départage stable de deux choix différents (même rang).
   String get _departage => '$hote|${mots.join('|')}';
@@ -86,6 +103,7 @@ class RetourMots {
         for (final m in perdue.ok)
           if (voulus.contains(m)) m,
       },
+      vu: gardee.vu || (memes && perdue.vu),
     );
   }
 
@@ -93,6 +111,7 @@ class RetourMots {
     'hote': hote,
     'mots': mots,
     if (ok.isNotEmpty) 'ok': (ok.toList()..sort()),
+    if (vu) 'vu': 1,
   };
 
   static RetourMots? depuisJson(Object? v) {
@@ -110,6 +129,7 @@ class RetourMots {
           for (final m in v['ok'] as List)
             if (m is String && m.isNotEmpty) m,
       },
+      vu: v['vu'] == 1 || v['vu'] == true || (v['ok'] is List && (v['ok'] as List).isNotEmpty),
     );
   }
 }
@@ -147,9 +167,10 @@ class SuiviDictee {
 
   bool get chasseReussie => chasse.isNotEmpty;
 
-  /// Les deux rappels ont eu lieu et tous leurs mots étaient justes.
+  /// Un rappel (une dictée plus tard, ou deux) a eu tous ses mots justes du
+  /// premier coup : le second rappel est une deuxième chance.
   bool get retourComplet =>
-      (retour[1]?.complet ?? false) && (retour[2]?.complet ?? false);
+      (retour[1]?.complet ?? false) || (retour[2]?.complet ?? false);
 
   SuiviDictee copie({
     List<bool>? etoiles,
@@ -425,6 +446,47 @@ List<MotDictee> motsDeRappel(
         }
       }
     }
+  }
+  return res;
+}
+
+/// Forme comparable d'un mot (minuscules, sans espaces ni ponctuation) : « l'
+/// oiseau » et « l'oiseau » se confondent.
+String cleCompacte(String mot) =>
+    mot.toLowerCase().replaceAll(RegExp(r"[\s'’\-.,;:!?«» ]"), '');
+
+/// Parmi les [mots] dictés, ceux écrits JUSTES du premier coup : aucun mot
+/// rouge ([rouges], marqués à la correction) ne leur correspond.
+List<String> motsRetourJustes(Iterable<String> mots, Iterable<String> rouges) {
+  final r = {for (final m in rouges) cleCompacte(m)};
+  return [
+    for (final m in mots)
+      if (!r.contains(cleCompacte(m))) m,
+  ];
+}
+
+/// Enregistre le PREMIER passage des rappels [plan] dans les suivis des dictées
+/// sources, d'après les mots rouges [rouges] de la dictée de mots finie.
+/// [dictes] : les mots réellement dictés dans la séance (les autres ne sont
+/// pas comptés comme justes). Rend les suivis changés (titre -> suivi).
+Map<String, SuiviDictee> enregistrerRetour({
+  required List<RappelPrevu> plan,
+  required SuiviDictee Function(String titre) suiviDe,
+  required Iterable<String> dictes,
+  required Iterable<String> rouges,
+}) {
+  final vus = {for (final m in dictes) cleCompacte(m)};
+  final res = <String, SuiviDictee>{};
+  for (final p in plan) {
+    final s = res[p.source] ?? suiviDe(p.source);
+    final cur = s.retour[p.rang] ?? p.retour;
+    final dictesIci = [
+      for (final m in cur.mots)
+        if (vus.contains(cleCompacte(m))) m,
+    ];
+    final apres = cur.avecPremierPassage(motsRetourJustes(dictesIci, rouges));
+    if (cur.vu && s.retour[p.rang] != null) continue;
+    res[p.source] = s.avecRetour(p.rang, apres);
   }
   return res;
 }

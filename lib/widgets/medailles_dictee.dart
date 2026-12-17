@@ -14,11 +14,16 @@ class MedaillesDicteeRangee extends StatelessWidget {
   final List<MedailleDictee> nouvelles;
   final double diametre;
 
+  /// Français : les mots de retour sont justes mais l'Or manque encore. Le
+  /// diamant est « prêt » et se débloque avec l'Or.
+  final bool diamantPret;
+
   const MedaillesDicteeRangee({
     super.key,
     required this.medailles,
     this.nouvelles = const [],
     this.diametre = 46,
+    this.diamantPret = false,
   });
 
   @override
@@ -45,13 +50,17 @@ class MedaillesDicteeRangee extends StatelessWidget {
                         ? 'Nouveau !'
                         : m == MedailleDictee.bronze && medailles.bronzeDejaFaite
                         ? 'Déjà faite'
+                        : m == MedailleDictee.diamant &&
+                              diamantPret &&
+                              !medailles.a(m)
+                        ? 'Diamant prêt'
                         : m.libelle,
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: nouvelles.contains(m)
                           ? FontWeight.w900
                           : FontWeight.normal,
-                      color: medailles.a(m)
+                      color: medailles.a(m) || (m == MedailleDictee.diamant && diamantPret)
                           ? LaboPalette.ink
                           : LaboPalette.muted,
                     ),
@@ -60,6 +69,15 @@ class MedaillesDicteeRangee extends StatelessWidget {
               ),
           ],
         ),
+        if (diamantPret && !medailles.a(MedailleDictee.diamant)) ...[
+          const SizedBox(height: 6),
+          const Text(
+            '💎 Diamant prêt : il arrive avec l\'Or.',
+            key: Key('diamant_pret'),
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: LaboPalette.muted),
+          ),
+        ],
         const SizedBox(height: 8),
         PastilleMedaille(
           niveau: medailles.niveau,

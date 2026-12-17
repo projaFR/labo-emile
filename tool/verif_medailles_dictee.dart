@@ -52,7 +52,11 @@ ProgressionSync prog({
   cartesDiamant: const {},
   seanceVus: const {},
   memoireJson: Memoire().toJsonString(),
-  dictees: dictees,
+  // Ces scénarios testent les règles de 2.0.40/2.0.41 : la conversion vers les
+  // 4 étoiles (2.0.47, voir test/dictee_etoiles_test.dart) est déjà faite.
+  dictees: dictees.convertieEtoilesLe == null
+      ? dictees.copieAvec(convertieEtoilesLe: 'T0')
+      : dictees,
 );
 
 /// Ce que fait une ancienne appli (2.0.37) : elle lit le document, ne connaît
@@ -415,7 +419,14 @@ void main() {
       'remise à zéro : les médailles ne se perdent pas');
 
   // Sauvegarde : une dictée sans donnée ne change pas le document.
-  ok(!prog().toJsonString().contains('dictees'),
+  ok(!ProgressionSync(
+        diamants: 10,
+        diamantsModifieLe: '2026-12-10T10:00:00.000Z',
+        etoiles: const {},
+        cartesDiamant: const {},
+        seanceVus: const {},
+        memoireJson: Memoire().toJsonString(),
+      ).toJsonString().contains('dictees'),
       'document sans `dictees` quand il n\'y a rien (identique à avant)');
 
   stdout.writeln('OK : $_n vérifications');

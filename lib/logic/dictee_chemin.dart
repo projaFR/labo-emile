@@ -115,22 +115,39 @@ int graineStable(String texte) {
 }
 
 /// Les mots de la dictée de mots : ceux de la feuille, dans le désordre (le
-/// même à chaque séance).
-List<MotDictee> motsPourDicteeDeMots(DicteeModel d, String titre) {
+/// même à chaque séance). [rappels] : les « mots de retour » d'anciennes
+/// dictées, glissés SANS annonce dans le même désordre (un mot déjà sur la
+/// feuille n'est pas répété).
+List<MotDictee> motsPourDicteeDeMots(
+  DicteeModel d,
+  String titre, {
+  List<MotDictee> rappels = const [],
+}) {
   final liste = motsDeLaFeuille(d);
+  final vus = {for (final m in liste) m.mot.trim().toLowerCase()};
+  for (final m in rappels) {
+    if (m.mot.trim().isNotEmpty && vus.add(m.mot.trim().toLowerCase())) {
+      liste.add(m);
+    }
+  }
   liste.shuffle(Random(graineStable(titre)));
   return liste;
 }
 
 /// Les textes de la séance, tels que la reprise les retient : sert à oublier
 /// la reprise si la feuille change.
-List<String> textesDuMode(DicteeModel d, String titre, ModeCahier mode) =>
-    switch (mode) {
+List<String> textesDuMode(
+  DicteeModel d,
+  String titre,
+  ModeCahier mode, {
+  List<MotDictee> rappels = const [],
+}) => switch (mode) {
       // Bilan : [d] porte déjà les phrases du texte validé.
       ModeCahier.complet || ModeCahier.bilan => phrasesDeLaDictee(d),
       ModeCahier.decouverte => [for (final m in motsDeLaFeuille(d)) m.mot],
       ModeCahier.motsDictes => [
-        for (final m in motsPourDicteeDeMots(d, titre)) m.mot.trim(),
+        for (final m in motsPourDicteeDeMots(d, titre, rappels: rappels))
+          m.mot.trim(),
       ],
     };
 

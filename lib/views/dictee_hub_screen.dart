@@ -6,6 +6,7 @@ import '../logic/dictee_bilan.dart';
 import '../logic/dictee_chemin.dart';
 import '../logic/dictee_logic.dart';
 import '../logic/dictee_medailles_logic.dart';
+import '../logic/dictee_suivi.dart';
 import '../logic/memoire.dart';
 import '../models/lesson_model.dart';
 import '../theme.dart';
@@ -37,6 +38,11 @@ class DicteeHubScreen extends StatefulWidget {
   /// Vrai si la dictée n'a jamais eu de mot rouge (autre règle d'Argent et de
   /// Diamant, voir `dictee_medailles_logic.dart`).
   final bool Function()? sansMotRouge;
+
+  /// Français (2.0.47) : le diamant est « prêt » (mots de retour justes, Or à
+  /// gagner), et le suivi (chasse réussie) pour le conseil.
+  final bool Function()? diamantPret;
+  final SuiviDictee Function()? suivi;
   final Horloge horloge;
 
   /// « Modifier la leçon » (protégé par le code parent).
@@ -71,6 +77,8 @@ class DicteeHubScreen extends StatefulWidget {
     this.niveau2Debloque,
     this.medailles,
     this.sansMotRouge,
+    this.diamantPret,
+    this.suivi,
     this.horloge = DateTime.now,
     this.onModifier,
     this.classer,
@@ -188,7 +196,10 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
     final d = widget.lecon.lecon.dictee!;
     final memoire = widget.memoire();
     final vus = widget.vus();
-    final etoiles = widget.etoiles();
+    final etoiles = [
+      for (var i = 0; i < 4; i++)
+        i < widget.etoiles().length && widget.etoiles()[i],
+    ];
     final anglais = d.langue == 'en';
     final surCahier = widget.lancerCahier != null;
     final chemin = surCahier && !anglais && widget.lancerEtape != null;
@@ -240,7 +251,12 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  surCahier
+                  surCahier && !anglais
+                      ? '${etoiles[0] ? '⭐' : '☆'} mots   '
+                            '${etoiles[1] ? '⭐' : '☆'} dictée de mots   '
+                            '${etoiles[2] ? '⭐' : '☆'} phrases   '
+                            '${etoiles[3] ? '⭐' : '☆'} bilan'
+                      : surCahier
                       ? '${etoiles[0] ? '⭐' : '☆'} '
                             '${anglais ? 'mots écrits' : 'dictée écrite'}   '
                             '${etoiles[1] ? '⭐' : '☆'} correction faite   '
@@ -258,15 +274,26 @@ class _DicteeHubScreenState extends State<DicteeHubScreen> {
                       padding: const EdgeInsets.all(12),
                       child: Column(
                         children: [
-                          MedaillesDicteeRangee(medailles: widget.medailles!()),
+                          MedaillesDicteeRangee(
+                            medailles: widget.medailles!(),
+                            diamantPret: widget.diamantPret?.call() ?? false,
+                          ),
                           const SizedBox(height: 8),
                           Text(
-                            conseilMedailleDictee(
-                              widget.medailles!(),
-                              sansMotRouge:
-                                  widget.sansMotRouge?.call() ?? false,
-                              anglais: anglais,
-                            ),
+                            !anglais && widget.suivi != null
+                                ? conseilMedailleFr(
+                                    widget.medailles!(),
+                                    widget.suivi!(),
+                                    bilanPret: bilanDisponible(
+                                      widget.bilan?.call(),
+                                    ),
+                                  )
+                                : conseilMedailleDictee(
+                                    widget.medailles!(),
+                                    sansMotRouge:
+                                        widget.sansMotRouge?.call() ?? false,
+                                    anglais: anglais,
+                                  ),
                             key: const Key('conseil_medaille'),
                             textAlign: TextAlign.center,
                             style: const TextStyle(

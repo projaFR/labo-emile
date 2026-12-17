@@ -57,7 +57,11 @@ ProgressionSync prog({
   cartesDiamant: const {},
   seanceVus: const {},
   memoireJson: Memoire().toJsonString(),
-  dictees: dictees,
+  // Ces scénarios testent les règles de 2.0.40/2.0.41 : la conversion vers les
+  // 4 étoiles (2.0.47, voir test/dictee_etoiles_test.dart) est déjà faite.
+  dictees: dictees.convertieEtoilesLe == null
+      ? dictees.copieAvec(convertieEtoilesLe: 'T0')
+      : dictees,
 );
 
 ResultatFusionProgression fusion(ProgressionSync a, ProgressionSync? b) =>

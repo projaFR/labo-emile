@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:myapp/logic/dictee_suivi.dart';
 import 'package:myapp/logic/dictee_cahier_logic.dart';
 import 'package:myapp/logic/dictee_logic.dart';
 import 'package:myapp/logic/lecon_json_logic.dart';
@@ -163,9 +164,12 @@ void main() {
 
     expect(find.byKey(const Key('cahier_etoile_1')), findsOneWidget);
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getBool('${kTitreSintra}_star_astuces'), isTrue);
-    expect(prefs.getBool('${kTitreSintra}_star_train'), isTrue);
-    expect(prefs.getBool('${kTitreSintra}_star_quiz'), isNot(true));
+    // 2.0.47 : une étoile par étape finie (suivi), plus les 3 anciennes clés.
+    final suivi = SuiviDictee.lire(
+      prefs.getString(cleSuiviDictee(kTitreSintra)),
+    );
+    expect(suivi.etoiles, [false, false, true, false]);
+    expect(prefs.getBool('${kTitreSintra}_star_astuces'), isNot(true));
     final histo = lireHistoriqueRouges(
       prefs.getString(cleMotsRouges(kTitreSintra)),
     );
@@ -247,7 +251,7 @@ void main() {
     expect(find.byKey(const Key('activite_mots')), findsNothing);
     expect(find.byKey(const Key('activite_bilan')), findsNothing);
     expect(find.byKey(const Key('carte_chasse')), findsOneWidget);
-    expect(find.textContaining('☆ chasse aux fautes'), findsOneWidget);
+    expect(find.textContaining('☆ phrases'), findsOneWidget);
     await tester.tap(find.byKey(const Key('etape_dicteePhrases')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('cahier_commencer')));

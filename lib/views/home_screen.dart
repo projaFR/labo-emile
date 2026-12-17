@@ -13,6 +13,7 @@ import '../logic/dictee_bilan.dart';
 import '../logic/dictee_cahier_logic.dart';
 import '../logic/dictee_chemin.dart';
 import '../logic/dictee_medailles_logic.dart';
+import '../logic/dictee_suivi.dart';
 import '../logic/dictee_logic.dart';
 import '../logic/edition_logic.dart';
 import '../logic/lecon_json_logic.dart';
@@ -273,11 +274,14 @@ class _HomeScreenState extends State<HomeScreen> {
       _configTables = ConfigTables.lire(prefs.getString(kCleConfigTables));
       _database.forEach((matiere, lessons) {
         for (var l in lessons) {
-          final etoiles = [
-            prefs.getBool('${l.titre}_star_astuces') ?? false,
-            prefs.getBool('${l.titre}_star_train') ?? false,
-            prefs.getBool('${l.titre}_star_quiz') ?? false,
-          ];
+          // Dictée de français (2.0.47) : 4 étoiles, une par étape (suivi).
+          final etoiles = estDicteeFrancais(l)
+              ? List<bool>.of(suiviStocke(prefs, l.titre).etoiles)
+              : [
+                  prefs.getBool('${l.titre}_star_astuces') ?? false,
+                  prefs.getBool('${l.titre}_star_train') ?? false,
+                  prefs.getBool('${l.titre}_star_quiz') ?? false,
+                ];
           _lessonsRewards[l.titre] = etoiles;
           if (l.estDictee) {
             _medailles[l.titre] = medaillesStockees(prefs, l.titre);
@@ -359,6 +363,144 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // ── Récompenses (inchangées) ─────────────────────────────────────────────
+  bool _estDicteeFr(String titre) {
+    final d = _dicteeDe(titre);
+    return d != null && d.langue != 'en';
+  }
+
+  /// Dictée de français : l'étoile [i] (une par étape finie) est gagnée. Le
+  /// suivi est écrit tout de suite (jamais retiré) ; +5 diamants la première
+  /// fois, comme les anciennes étoiles.
+  void _etoileFr(String titre, int i) {
+    final prefs = _prefs;
+    if (prefs == null || !mounted) return;
+    final avant = suiviStocke(prefs, titre);
+    final apres = avant.avecEtoile(i);
+    if (apres == avant) return;
+    ecrireSuivi(prefs, titre, apres);
+    setState(() {
+      _lessonsRewards[titre] = List<bool>.of(apres.etoiles);
+      _totalDiamonds += 5;
+    });
+    unawaited(
+      prefs
+          .setInt('emile_diamonds', _totalDiamonds)
+          .then((_) => LaboSyncService().signalerChangementLocal()),
+    );
+    _majMedailles(titre);
+    SoundService().playStar();
+    _confettiController.play();
+  }
+
+  /// Écrit un suivi changé (chasse, bilan sans faute, mots de retour), recalcule
+  /// les médailles et prévient la synchro.
+  void _changerSuivi(
+    String titre,
+    SuiviDictee Function(SuiviDictee) f, {
+    bool annoncer = false,
+  }) {
+    final prefs = _prefs;
+    if (prefs == null) return;
+    final avant = suiviStocke(prefs, titre);
+    final apres = f(avant);
+    if (apres != avant) {
+      ecrireSuivi(prefs, titre, apres);
+      LaboSyncService().signalerChangementLocal();
+    }
+    _majMedailles(titre, annoncer: annoncer);
+  }
+
+  /// Les mots de retour à glisser dans la dictée de mots de [titre] (une
+  /// dictée plus tard : 4-5 mots, deux dictées plus tard : 3 mots). Le choix est
+  /// mémorisé dans le suivi de la dictée d'origine.
+  List<RappelPrevu> _planRetour(String titre) {
+    final prefs = _prefs;
+    if (prefs == null) return const [];
+    final frs = [
+      for (final r in _toutes)
+        if (estDicteeFrancais(r.lecon)) r.lecon,
+    ];
+    final plan = planRetour(
+      hote: titre,
+      ordre: ordreDictees([for (final l in frs) (l.titre, l.dictee!.ajoutee)]),
+      suiviDe: (t) => suiviStocke(prefs, t),
+      motsDe: (t) {
+        final d = _dicteeDe(t);
+        return d == null ? const [] : [for (final m in motsDeLaFeuille(d)) m.mot];
+      },
+      rougesDe: (t) => {
+        for (final m in motsRougesActuels(
+          lireHistoriqueRouges(prefs.getString(cleMotsRouges(t))),
+        ))
+          m.toLowerCase(),
+      },
+    );
+    var change = false;
+    for (final p in plan) {
+      if (!p.nouveau) continue;
+      ecrireSuivi(
+        prefs,
+        p.source,
+        suiviStocke(prefs, p.source).avecRetour(p.rang, p.retour),
+      );
+      change = true;
+    }
+    if (change) LaboSyncService().signalerChangementLocal();
+    return plan;
+  }
+
+  /// Une étape du français est finie : son étoile, et selon l'étape le bilan
+  /// sans faute (la première fois, ou refait un AUTRE jour) et les résultats
+  /// des mots de retour. [rates] : mots ou groupes marqués à la correction.
+  void _etapeFrFinie(
+    String titre,
+    ModeCahier mode,
+    List<String> rates, {
+    List<RappelPrevu> plan = const [],
+    Iterable<String> dictes = const [],
+  }) {
+    final prefs = _prefs;
+    if (prefs == null) return;
+    final jour = jourLocal(widget.horloge());
+    final avant = suiviStocke(prefs, titre);
+    switch (mode) {
+      case ModeCahier.decouverte:
+        _etoileFr(titre, kEtoileMots);
+      case ModeCahier.motsDictes:
+        _etoileFr(titre, kEtoileDicteeMots);
+        final maj = enregistrerRetour(
+          plan: plan,
+          suiviDe: (t) => suiviStocke(prefs, t),
+          dictes: dictes,
+          rouges: rates,
+        );
+        for (final e in maj.entries) {
+          ecrireSuivi(prefs, e.key, e.value);
+        }
+        if (maj.isNotEmpty) {
+          for (final t in maj.keys) {
+            _majMedailles(t);
+          }
+          LaboSyncService().signalerChangementLocal();
+        }
+      case ModeCahier.complet:
+        _etoileFr(titre, kEtoilePhrases);
+      case ModeCahier.bilan:
+        // Un bilan refait le MÊME jour ne compte pas pour l'Or : le premier
+        // bilan, ou un autre jour. Le jour du dernier bilan reste sur l'appareil.
+        final cle = 'dictee_bilan_jour_$titre';
+        final dernier = prefs.getString(cle);
+        final compte = !avant.etoiles[kEtoileBilan] || dernier != jour;
+        unawaited(prefs.setString(cle, jour));
+        _etoileFr(titre, kEtoileBilan);
+        if (rates.isEmpty && compte) {
+          _changerSuivi(titre, (s) => s.avecBilanSansFaute(jour), annoncer: true);
+        } else {
+          _majMedailles(titre, annoncer: true);
+        }
+    }
+  }
+
   void _unlockLessonStar(String lessonTitle, int starIndex) async {
     final prefs = await SharedPreferences.getInstance();
     if (!mounted) return;
@@ -779,6 +921,10 @@ class _HomeScreenState extends State<HomeScreen> {
                             false,
                         medailles: () => _medaillesDe(r.lecon.titre),
                         sansMotRouge: () => _sansMotRouge(r.lecon.titre),
+                        diamantPret: () => _diamantPret(r.lecon.titre),
+                        suivi: _prefs == null
+                            ? null
+                            : () => suiviStocke(_prefs!, r.lecon.titre),
                         classer: () => _lancerClassement(r),
                         horloge: widget.horloge,
                       )
@@ -867,7 +1013,13 @@ class _HomeScreenState extends State<HomeScreen> {
     // Dictée de français arrêtée un autre jour (oubliée si le texte a changé).
     // La sauvegarde se fait à chaque pas, sur l'appareil seulement.
     final cle = cleRepriseDictee(titre, mode: mode);
-    final phrases = textesDuMode(d, titre, mode);
+    // Dictée de mots (français) : quelques mots d'anciennes dictées reviennent,
+    // sans annonce, mélangés aux nouveaux (diamant).
+    final plan = d.langue != 'en' && mode == ModeCahier.motsDictes
+        ? _planRetour(titre)
+        : const <RappelPrevu>[];
+    final rappels = motsDeRappel(plan, _dicteeDe, d);
+    final phrases = textesDuMode(d, titre, mode, rappels: rappels);
     final reprise = d.langue == 'en'
         ? null
         : RepriseDictee.lire(_prefs?.getString(cle), phrases);
@@ -889,13 +1041,33 @@ class _HomeScreenState extends State<HomeScreen> {
           etoilesAvant: _etoilesDe(titre),
           medaillesAvant: _medaillesDe(titre),
           medaillesFin: (etoiles) => _majMedailles(titre, etoiles: etoiles),
+          diamantPret: () => _diamantPret(titre),
+          motsRappel: rappels,
           onPapaVerifie: (rouges) => _papaVerifie(titre, rouges),
-          // Étoiles et mots rouges : inchangés (la dictée de phrases seule).
-          // Les deux nouvelles étapes n'enregistrent que le chemin (local).
+          // English test : les 3 anciennes étoiles. Français : une étoile par
+          // étape finie, voir [onEtapeFinie].
           onEtoile: (i) {
-            if (mode == ModeCahier.complet) _unlockLessonStar(titre, i);
+            if (d.langue == 'en') _unlockLessonStar(titre, i);
           },
-          onEtapeFinie: (_) => _marquerChemin(titre, etapeDuMode(mode)),
+          onEtapeFinie: (rates) {
+            if (d.langue != 'en') {
+              _etapeFrFinie(
+                titre,
+                mode,
+                rates,
+                plan: plan,
+                dictes: [
+                  for (final m in motsPourDicteeDeMots(
+                    d,
+                    titre,
+                    rappels: rappels,
+                  ))
+                    m.mot,
+                ],
+              );
+            }
+            _marquerChemin(titre, etapeDuMode(mode));
+          },
           onRouges: (rouges, difficiles) {
             if (mode == ModeCahier.complet) {
               _enregistrerMotsRouges(titre, rouges, difficiles);
@@ -1013,6 +1185,13 @@ class _HomeScreenState extends State<HomeScreen> {
     return null;
   }
 
+  /// Français : les mots de retour sont justes mais l'Or manque encore.
+  bool _diamantPret(String titre) {
+    final prefs = _prefs;
+    if (prefs == null || !_estDicteeFr(titre)) return false;
+    return diamantPret(suiviStocke(prefs, titre), _medaillesDe(titre));
+  }
+
   /// Vrai si la dictée n'a jamais eu de mot rouge.
   bool _sansMotRouge(String titre) {
     final h = lireHistoriqueRouges(_prefs?.getString(cleMotsRouges(titre)));
@@ -1039,13 +1218,16 @@ class _HomeScreenState extends State<HomeScreen> {
     final d = _dicteeDe(titre);
     if (prefs == null || d == null) return _medaillesDe(titre);
     final avant = medaillesStockees(prefs, titre);
-    final apres = majMedaillesDictee(
-      prefs,
-      titre,
-      etoiles ?? _etoilesDe(titre),
-      jour: jourLocal(widget.horloge()),
-      jourBilan: jourBilanDe(d),
-    );
+    // Français (2.0.47) : l'échelle suit le suivi, plus les mots rouges.
+    final apres = d.langue != 'en'
+        ? majMedaillesDicteeFr(prefs, titre, jour: jourLocal(widget.horloge()))
+        : majMedaillesDictee(
+            prefs,
+            titre,
+            etoiles ?? _etoilesDe(titre),
+            jour: jourLocal(widget.horloge()),
+            jourBilan: jourBilanDe(d),
+          );
     _medailles[titre] = apres;
     final nouvelles = apres.nouvellesPar(avant);
     if (nouvelles.isNotEmpty) {
@@ -1153,7 +1335,15 @@ class _HomeScreenState extends State<HomeScreen> {
     if (debloqueNiveau2(c)) {
       await prefs.setBool(cleChasseNiveau2(titre), true);
     }
-    if (c.reussie) await _marquerChemin(titre, EtapeChemin.chasse);
+    if (c.reussie) {
+      await _marquerChemin(titre, EtapeChemin.chasse);
+      if (_estDicteeFr(titre)) {
+        final jour = jourLocal(widget.horloge());
+        final avant = suiviStocke(prefs, titre);
+        final apres = avant.avecChasse(jour);
+        if (apres != avant) ecrireSuivi(prefs, titre, apres);
+      }
+    }
     if (c.niveau == 2 && c.reussie) {
       await noterNiveau2Reussi(prefs, titre, jourLocal(widget.horloge()));
     }
@@ -1664,11 +1854,14 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
     setState(() {
       final avant = _etoilesDe(l.titre);
-      _lessonsRewards[l.titre] = [
-        for (var i = 0; i < 3; i++)
-          avant[i] ||
-              (prefs.getBool('${l.titre}_star_${_getStarKey(i)}') ?? false),
-      ];
+      _lessonsRewards[l.titre] = estDicteeFrancais(l)
+          ? List<bool>.of(suiviStocke(prefs, l.titre).etoiles)
+          : [
+              for (var i = 0; i < 3; i++)
+                avant[i] ||
+                    (prefs.getBool('${l.titre}_star_${_getStarKey(i)}') ??
+                        false),
+            ];
       if (l.estDictee) {
         _motsVus
             .putIfAbsent(l.titre, () => {})
@@ -1726,6 +1919,14 @@ class _HomeScreenState extends State<HomeScreen> {
       );
       await prefs.setString(cleMedaillesDictee(propre), fusion.ecrire());
       await prefs.remove(cleMedaillesDictee(ancienTitre));
+    }
+    final suivi = prefs.getString(cleSuiviDictee(ancienTitre));
+    if (suivi != null) {
+      final fusion = SuiviDictee.lire(suivi).fusion(
+        SuiviDictee.lire(prefs.getString(cleSuiviDictee(propre))),
+      );
+      await prefs.setString(cleSuiviDictee(propre), fusion.ecrire());
+      await prefs.remove(cleSuiviDictee(ancienTitre));
     }
     final jours = prefs.getStringList(cleChasseNiveau2Reussie(ancienTitre));
     if (jours != null) {

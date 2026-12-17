@@ -11,6 +11,7 @@ import '../logic/chasse_jeu_logic.dart';
 import '../logic/dictee_cahier_logic.dart';
 import '../logic/dictee_chemin.dart';
 import '../logic/dictee_medailles_logic.dart';
+import '../logic/dictee_suivi.dart';
 import '../logic/texte_maths.dart';
 import '../models/lesson_model.dart';
 import '../services/ecran_allume.dart';
@@ -36,8 +37,9 @@ class DicteeCahierScreen extends StatefulWidget {
   final List<MotDictee> motsPieges;
   final Voix voix;
 
-  /// Une étoile vient d'être gagnée (0 : dictée écrite, 1 : correction faite,
-  /// 2 : chasse aux fautes réussie).
+  /// English test seulement : une étoile vient d'être gagnée (0 : mots écrits,
+  /// 1 : correction faite, 2 : chasse aux fautes réussie). Le français passe
+  /// par [onEtapeFinie] (une étoile par étape).
   final void Function(int etoile) onEtoile;
 
   /// La correction est marquée : mots rouges (sans doublon) et mots difficiles
@@ -62,6 +64,9 @@ class DicteeCahierScreen extends StatefulWidget {
   /// médailles à l'écran final.
   final MedaillesDictee Function(List<bool> etoiles)? medaillesFin;
 
+  /// Français : le diamant est « prêt » (mots de retour justes, Or à gagner).
+  final bool Function()? diamantPret;
+
   /// « Papa vérifie » (facultatif) : les mots rouges corrigés par le parent ;
   /// rend les médailles à jour. Sans lui, le bouton n'est pas montré.
   final Future<MedaillesDictee> Function(List<String> rouges)? onPapaVerifie;
@@ -81,9 +86,13 @@ class DicteeCahierScreen extends StatefulWidget {
   final ModeCahier mode;
 
   /// L'étape du chemin est finie (écrite et corrigée), avec les mots ou
-  /// groupes ratés. Pour l'instant seul l'état du chemin en profite ; les
-  /// étoiles seront branchées plus tard.
+  /// groupes ratés (pour le bilan : aucun = sans faute). Sert à l'étoile de
+  /// l'étape et à l'état du chemin.
   final void Function(List<String> rates)? onEtapeFinie;
+
+  /// Dictée de mots : les « mots de retour » d'anciennes dictées, déjà glissés
+  /// (sans annonce) parmi les mots de la séance.
+  final List<MotDictee> motsRappel;
 
   const DicteeCahierScreen({
     super.key,
@@ -95,15 +104,17 @@ class DicteeCahierScreen extends StatefulWidget {
     required this.onRouges,
     this.onChasse,
     this.graine,
-    this.etoilesAvant = const [false, false, false],
+    this.etoilesAvant = const [false, false, false, false],
     this.medaillesAvant = const MedaillesDictee(),
     this.medaillesFin,
+    this.diamantPret,
     this.onPapaVerifie,
     this.demanderCode,
     this.reprise,
     this.onReprise,
     this.mode = ModeCahier.complet,
     this.onEtapeFinie,
+    this.motsRappel = const [],
   });
 
   @override
@@ -136,7 +147,11 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
         reprise: reprise,
       ),
       ModeCahier.motsDictes => SeanceDicteeMots(
-        motsPourDicteeDeMots(widget.dictee, widget.titre),
+        motsPourDicteeDeMots(
+          widget.dictee,
+          widget.titre,
+          rappels: widget.motsRappel,
+        ),
         reprise: reprise,
       ),
       // Bilan : le texte validé (déjà dans widget.dictee.phrases), sans mots
@@ -276,7 +291,7 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
     _s.dicterSuivant();
     if (!avant && _s.etoile1) {
       SoundService().playSuccess();
-      if (_modeComplet) widget.onEtoile(0);
+      if (_anglais) widget.onEtoile(0);
     }
     if (_s.etape == EtapeCahier.dictee) {
       _dire(_s.groupeDit);
@@ -322,7 +337,7 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
     widget.onChasse?.call(c, _s.rouges);
     if (c.reussie) {
       SoundService().playSuccess();
-      widget.onEtoile(2);
+      if (_anglais) widget.onEtoile(2);
     }
     _maj(() {});
   }
@@ -347,7 +362,7 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
       widget.onEtapeFinie?.call(List.of(_s.rouges));
       return;
     }
-    widget.onEtoile(1);
+    if (_anglais) widget.onEtoile(1);
     widget.onEtapeFinie?.call(List.of(_s.rouges));
     _versLaChasse();
   }
@@ -1146,30 +1161,103 @@ class _DicteeCahierScreenState extends State<DicteeCahierScreen> {
     _gros('cahier_terminer', 'Terminer', () => Navigator.of(context).pop()),
   ];
 
-  /// Fin de la découverte ou de la dictée de mots : l'étape du chemin est
-  /// faite (les étoiles et médailles ne bougent pas ici).
-  List<Widget> _finEtape() => [
-    const Text(
-      '🎉',
-      textAlign: TextAlign.center,
-      style: TextStyle(fontSize: 64),
-    ),
-    _consigne(
-      widget.mode == ModeCahier.decouverte
-          ? 'Bravo, tu as découvert tous les mots !'
-          : 'Bravo, c\'est corrigé !',
-      taille: 24,
-    ),
-    _consigne(
-      'Ton chemin avance. Tu peux faire la suite quand tu veux.',
-      taille: 16,
-    ),
-    _gros('cahier_terminer', 'Terminer', () => Navigator.of(context).pop()),
-  ];
+  /// Les 4 étoiles du français à la fin de la séance : celles déjà gagnées et
+  /// celle de l'étape qui vient d'être finie.
+  List<bool> get _etoilesFr {
+    final e = [
+      for (var i = 0; i < kNbEtoilesFr; i++)
+        i < widget.etoilesAvant.length && widget.etoilesAvant[i],
+    ];
+    final i = switch (widget.mode) {
+      ModeCahier.decouverte => kEtoileMots,
+      ModeCahier.motsDictes => kEtoileDicteeMots,
+      ModeCahier.complet => kEtoilePhrases,
+      ModeCahier.bilan => kEtoileBilan,
+    };
+    e[i] = true;
+    return e;
+  }
+
+  /// Fin d'une séance de français (toute étape) : 4 étoiles et médailles.
+  List<Widget> _finFrancais() {
+    final etoiles = _etoilesFr;
+    final medaillesFin = widget.medaillesFin;
+    if (medaillesFin != null) _medaillesFin ??= medaillesFin(etoiles);
+    final medailles = _medaillesFin;
+    const noms = ['Mots', 'Dictée de mots', 'Dictée de phrases', 'Dictée bilan'];
+    final titre = switch (widget.mode) {
+      ModeCahier.decouverte => 'Bravo, tu as découvert tous les mots !',
+      ModeCahier.complet when _s.etoile3 =>
+        'Bravo, tu as trouvé toutes les fautes !',
+      ModeCahier.bilan when _s.rouges.isEmpty =>
+        'Bravo, une dictée sans aucune faute !',
+      _ => 'Bravo, c\'est corrigé !',
+    };
+    return [
+      const SizedBox(height: 10),
+      _consigne(titre, taille: 24),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: [
+          for (var i = 0; i < kNbEtoilesFr; i++)
+            Column(
+              key: Key('cahier_etoile_${i + 1}'),
+              children: [
+                Text(
+                  etoiles[i] ? '⭐' : '☆',
+                  style: TextStyle(
+                    fontSize: 44,
+                    color: etoiles[i] ? null : Colors.grey.shade400,
+                  ),
+                ),
+                SizedBox(
+                  width: 78,
+                  child: Text(
+                    noms[i],
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+      if (medailles != null) ...[
+        const SizedBox(height: 18),
+        MedaillesDicteeRangee(
+          medailles: medailles,
+          nouvelles: medailles.nouvellesPar(widget.medaillesAvant),
+          diamantPret: widget.diamantPret?.call() ?? false,
+        ),
+      ],
+      if (_rougesPapa != null) ...[
+        const SizedBox(height: 10),
+        Text(
+          'Papa a vérifié : ${_rougesPapa!.length} mot'
+          '${_rougesPapa!.length > 1 ? 's ou groupes' : ''} rouge'
+          '${_rougesPapa!.length > 1 ? 's' : ''}.',
+          key: const Key('papa_a_verifie'),
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 14, color: LaboPalette.muted),
+        ),
+      ],
+      const SizedBox(height: 10),
+      _gros('cahier_terminer', 'Terminer', () => Navigator.of(context).pop()),
+      if (widget.onPapaVerifie != null && widget.mode == ModeCahier.complet)
+        TextButton(
+          key: const Key('papa_verifie'),
+          onPressed: _papaVerifie,
+          child: const Text(
+            '👨 Papa vérifie',
+            style: TextStyle(fontSize: 13, color: LaboPalette.muted),
+          ),
+        ),
+    ];
+  }
 
   List<Widget> _fin() {
     if (_s.partielle) return _finPartielle();
-    if (!_modeComplet) return _finEtape();
+    if (!_anglais) return _finFrancais();
     final e1 = _s.etoile1 || widget.etoilesAvant[0];
     final e2 = _s.etoile2 || widget.etoilesAvant[1];
     final e3 = _s.etoile3 || widget.etoilesAvant[2];
